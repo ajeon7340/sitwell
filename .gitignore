@@ -1,0 +1,11 @@
+.DS_Store
+Sitwell.xcodeproj/
+build/
+DerivedData/
+*.xcuserstate
+.build/
+.local-obj/
+xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+.release-output/

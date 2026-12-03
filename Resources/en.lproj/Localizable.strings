@@ -1,0 +1,9 @@
+/* Friend pushes sent by CloudKit subscriptions. %@ is the friend's name. */
+"NUDGE_TITLE" = "%@ says sit up tall";
+"NUDGE_BODY" = "You're sitting with a forward neck. Lift your head and sit up tall.";
+"WATCH_TITLE" = "%@ likes your posture";
+"WATCH_BODY" = "You're sitting tall. Keep it up!";
+"SLOUCH_TITLE" = "%@ has been slouching";
+"SLOUCH_BODY" = "They've been hunched for a while. Send a nudge?";
+"JOINED_TITLE" = "%@ added you as a friend";
+"JOINED_BODY" = "You can see each other's posture and send nudges now.";

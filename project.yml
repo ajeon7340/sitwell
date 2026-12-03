@@ -1,0 +1,122 @@
+name: Sitwell
+options:
+  bundleIdPrefix: ee.diem.sitwell
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "28"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: "H22793ZXM6"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "Apple Development"
+    GENERATE_INFOPLIST_FILE: NO
+
+targets:
+  Sitwell:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+      - path: Resources/Assets.xcassets
+      - path: Resources/OtterSprites.xcassets
+      - path: Resources/OtterHeads.xcassets
+      - path: Resources/SpeciesSprites.xcassets
+      - path: Resources/SpeciesHeads.xcassets
+      - path: Resources/en.lproj
+    # NOTE: this `properties:` block is the SINGLE SOURCE OF TRUTH for Info.plist —
+    # XcodeGen rewrites Resources/Info.plist from it on every `xcodegen generate`,
+    # so a key added by hand to the plist alone will silently vanish. Add keys HERE.
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Sitwell
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleIconName: AppIcon
+        CFBundleDevelopmentRegion: en
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSMotionUsageDescription: "Sitwell reads your AirPods' head motion to notice slouching, so your otter can sit up with you. Motion data never leaves your iPhone."
+        UIBackgroundModes:
+          - remote-notification
+        NSSupportsLiveActivities: true
+        # Invite links: sitwell://join/<CODE>
+        CFBundleURLTypes:
+          - CFBundleURLName: ee.diem.sitwell.invite
+            CFBundleURLSchemes: [sitwell]
+    # Friends live in the CloudKit public database; CloudKit pushes refresh social state.
+    # Headphone motion remains active during a session while the phone is locked;
+    # the Live Activity mirrors the current posture on the Lock Screen.
+    entitlements:
+      path: Resources/Sitwell.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.ee.diem.sitwell
+        com.apple.developer.icloud-services:
+          - CloudKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ee.diem.sitwell
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: SitwellWidgets
+        embed: true
+
+  # Widget extension: renders the posture-session Live Activity (Dynamic Island +
+  # Lock Screen). Shares Sources/Shared with the app — the ActivityAttributes type
+  # must be byte-identical in both targets, and Shared/Otter.swift draws the otter.
+  SitwellWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Widgets
+      - path: Sources/Shared
+      - path: Resources/OtterHeads.xcassets
+      - path: Resources/SpeciesHeads.xcassets
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Sitwell
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ee.diem.sitwell.Widgets
+        SKIP_INSTALL: YES
+
+  SitwellTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Tests
+    dependencies:
+      - target: Sitwell
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: ee.diem.sitwell.Tests
+
+schemes:
+  Sitwell:
+    build:
+      targets:
+        Sitwell: all
+        SitwellTests: [test]
+    test:
+      targets:
+        - SitwellTests
+    run:
+      config: Debug
