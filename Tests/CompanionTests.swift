@@ -36,7 +36,7 @@ final class CompanionTests: XCTestCase {
         for species in Species.allCases {
             let avatar = Avatar(species: species)
             for (state, count) in [("Idle", OtterSprite.idleDurations.count), ("Walk", OtterSprite.walkFrames),
-                                   ("Posture", OtterSprite.postureFrames(for: avatar)),
+                                   ("Posture", OtterSprite.postureFrames),
                                    ("Sleep", OtterSprite.sleepFrames),
                                    ("Wake", OtterAction.wake.frames),
                                    ("Stretch", OtterAction.stretch.frames)] {
@@ -79,5 +79,16 @@ final class CompanionTests: XCTestCase {
         XCTAssertEqual(OtterAction.sleep.state, "Wake")
         XCTAssertTrue(OtterAction.sleep.playsInReverse)
         XCTAssertFalse(OtterAction.wake.playsInReverse)
+    }
+
+    func testTurtleUsesItsAuthoredPostureAndReturnsFromTheCurrentLean() {
+        let turtle = Avatar(species: .turtle)
+        XCTAssertEqual(OtterSprite.name(turtle, "Posture", 9), "TurtlePosture9")
+        XCTAssertEqual(OtterSprite.name(turtle, "Posture", 47), "TurtlePosture47")
+        XCTAssertEqual(OtterSprite.name(turtle, "Wake", 47), "TurtleWake15")
+        let start = OtterAction.wakeFrame(forPostureFrame: 24)
+        let elapsed = Double(OtterAction.sleep.frames - 1 - start) * OtterAction.sleep.frameDuration
+        let visible = OtterAction.sleep.frameIndex(at: elapsed)
+        XCTAssertEqual(OtterSprite.name(turtle, "Wake", visible), "TurtlePosture24")
     }
 }

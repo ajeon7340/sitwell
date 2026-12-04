@@ -9,7 +9,7 @@ struct RootView: View {
                 .tabItem { Label("Today", systemImage: "chair.lounge.fill") }
                 .tag(0)
             TurtleGardenView()
-                .tabItem { Label("Aquarium", systemImage: "fish.fill") }
+                .tabItem { Label("Garden", systemImage: "leaf.fill") }
                 .tag(1)
             CalendarView()
                 .tabItem { Label("Calendar", systemImage: "calendar") }

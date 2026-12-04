@@ -64,6 +64,7 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showTurtleNamePrompt) {
                 TurtleNamePrompt(
+                    avatar: store.look.avatar,
                     initialName: turtleNameDraft,
                     allowsDismissal: !store.game.activeTurtleName.isEmpty
                 ) { name in
@@ -181,7 +182,7 @@ struct HomeView: View {
             .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .onTapGesture { openUprightSetup() }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Your turtle. \(heroStatus). Set upright posture.")
+            .accessibilityLabel("Your \(store.look.species.rawValue). \(heroStatus). Set upright posture.")
             .accessibilityHint("Double tap to save your upright posture baseline.")
             .accessibilityAddTraits(.isButton)
     }
@@ -303,7 +304,7 @@ struct HomeView: View {
                     turtleTimeProgress(goodSeconds: goodSeconds)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Opens your Aquarium")
+                .accessibilityHint("Opens your Companion Garden")
             }
         }
         .cardStyle(14)
@@ -316,7 +317,7 @@ struct HomeView: View {
         let complete = store.game.hasTurtleCarePledge(for: DayKey.key(for: Date()))
         let elapsed = max(0, Int(goodSeconds.rounded(.down)))
         let activeName = store.game.activeTurtleName
-        let name = activeName.isEmpty ? "Name your turtle" : activeName
+        let name = activeName.isEmpty ? "Name your companion" : activeName
         let time = complete ? "1h / 1h" : "\(elapsed / 60)m \(elapsed % 60)s / 1h"
 
         return VStack(spacing: 7) {
@@ -350,7 +351,7 @@ struct HomeView: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(complete
-                            ? "One hour complete. One turtle graduated today."
+                            ? "One hour complete. One companion graduated today."
                             : "\(name). \(elapsed / 60) minutes \(elapsed % 60) seconds of one hour tracked.")
     }
 
@@ -892,13 +893,15 @@ private struct RecalibrateSheet: View {
 
 private struct TurtleNamePrompt: View {
     @Environment(\.dismiss) private var dismiss
+    let avatar: Avatar
     let initialName: String
     let allowsDismissal: Bool
     let save: (String) -> Void
     @State private var name: String
     @FocusState private var nameFocused: Bool
 
-    init(initialName: String, allowsDismissal: Bool, save: @escaping (String) -> Void) {
+    init(avatar: Avatar, initialName: String, allowsDismissal: Bool, save: @escaping (String) -> Void) {
+        self.avatar = avatar
         self.initialName = initialName
         self.allowsDismissal = allowsDismissal
         self.save = save
@@ -909,12 +912,12 @@ private struct TurtleNamePrompt: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            OtterView(avatar: Avatar(species: .turtle), pose: .upright)
+            OtterView(avatar: avatar, pose: .upright)
                 .frame(width: 104, height: 94)
                 .background(Circle().fill(Theme.greenLight).frame(width: 112, height: 112))
 
             VStack(spacing: 4) {
-                Text(allowsDismissal ? "Rename your turtle" : "What’s this turtle’s name?")
+                Text(allowsDismissal ? "Rename your companion" : "What’s your companion’s name?")
                     .font(Theme.display(.title2))
                     .foregroundStyle(Theme.ink)
                 if !allowsDismissal {
@@ -978,14 +981,14 @@ private struct TurtleCareCelebrationBanner: View {
                 .frame(width: 30, height: 30)
                 .background(Theme.greenLight, in: Circle())
             VStack(alignment: .leading, spacing: 4) {
-                Text("Turtle graduated")
+                Text("Companion graduated")
                     .font(Theme.rounded(.subheadline, .bold))
                     .foregroundStyle(Theme.ink)
                 Text(message)
                     .font(Theme.rounded(.caption, .medium))
                     .foregroundStyle(Theme.subText)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("View Aquarium", action: openGarden)
+                Button("View Garden", action: openGarden)
                     .font(Theme.rounded(.caption, .bold))
                     .foregroundStyle(Theme.green)
                     .padding(.top, 2)
@@ -998,7 +1001,7 @@ private struct TurtleCareCelebrationBanner: View {
                     .frame(width: 30, height: 30)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss turtle graduation message")
+            .accessibilityLabel("Dismiss companion graduation message")
         }
         .padding(12)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))

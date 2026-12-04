@@ -612,7 +612,7 @@ struct CalendarView: View {
     private func dayDescription(_ date: Date, _ rec: DayRecord?, careDayEarned: Bool) -> String {
         let name = longDate(date)
         guard let rec else { return "\(name), not tracked" }
-        let careDay = careDayEarned ? ", turtle graduated" : ""
+        let careDay = careDayEarned ? ", companion graduated" : ""
         switch rec.kind {
         case .neutral: return "\(name), not enough tracking\(careDay)"
         case .good: return "\(name), mostly sitting tall, \(Int(rec.goodShare * 100)) percent sitting tall\(careDay)"
@@ -739,7 +739,7 @@ struct CalendarDayDetailSheet: View {
                     .foregroundStyle(Theme.subText)
 
                     if careDayEarned {
-                        Label("Turtle graduated", systemImage: "checkmark.circle.fill")
+                        Label("Companion graduated", systemImage: "checkmark.circle.fill")
                             .font(Theme.rounded(.subheadline, .bold))
                             .foregroundStyle(Theme.coin)
                     }

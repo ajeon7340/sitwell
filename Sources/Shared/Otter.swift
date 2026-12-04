@@ -1,15 +1,8 @@
 import SwiftUI
 import UIKit
 
-// Your companion: a turtle (the default), an otter or a fox.
-//
-// The otter is sprite animations (ChatGPT/Codex art) imported by
-// tools/import_otter_sprites.py into Resources/OtterSprites.xcassets — an ear/tail idle
-// with a blink, a six-frame walk, four posture stages, a sleep loop, a front-facing wave
-// and an overhead stretch.
-//
-// The species share matching authored sheets on one canvas and feet anchor, including
-// the profile crops shared with the widget.
+// The turtle, otter and fox share a canvas and foot anchor. The motion sheets in
+// SpeciesSprites are generated from the reference poses by tools/import_companion_motion.swift.
 
 // MARK: - Character
 
@@ -101,27 +94,34 @@ enum OtterAction: String, Hashable {
         case .wake, .sleep: return "Wake"
         }
     }
-    var frames: Int { 16 }
+    var frames: Int { self == .stretch ? 16 : 48 }
     /// Seconds per frame for the authored action sheets.
     var frameDuration: Double {
         switch self {
         case .stretch: return 0.145
-        case .wake, .sleep: return 0.12
+        case .wake, .sleep: return 0.04
         }
     }
     /// Falling asleep reuses the authored wake-up sequence in reverse, so it has the
     /// exact same character geometry at both ends instead of a separate abrupt cut.
     var playsInReverse: Bool { self == .sleep }
-    /// How long the single gesture plays.
-    // Repeating the same 16-frame wave made the
-    // companion look like it was mechanically cycling its arm.
     var duration: Double { Double(frames) * frameDuration }
+
+    static func wakeFrame(forPostureFrame frame: Int) -> Int {
+        OtterAction.wake.frames - 1 + (frame + 1) / 2
+    }
+
+    func frameIndex(at elapsed: TimeInterval) -> Int {
+        // Date arithmetic can place an exact frame boundary a fraction of a
+        // microsecond early when a wake or sleep transition reverses.
+        let step = min(frames - 1, Int(floor((elapsed + 0.000_001) / frameDuration)))
+        return playsInReverse ? frames - 1 - step : max(0, step)
+    }
 }
 
 // MARK: - Sprites
 
-/// Frame layout from tools/otter_sprites.json: every frame sits on one 400×360 canvas
-/// with the feet centered at x 232 and the soles on y 352.
+/// Shared 400:360 logical canvas with a feet pivot at x 232 and a baseline at y 352.
 enum OtterSprite {
     static let aspect: CGFloat = 400.0 / 360.0          // width / height
     static let feetX: CGFloat = 232.0 / 400.0           // fraction of width
@@ -146,15 +146,24 @@ enum OtterSprite {
     static let walkFPS = 8.0
     static let walkFrames = 6
 
-    /// Turtle and fox use the complete 48-frame posture sequence. The legacy otter sheet
-    /// changes from a standing slouch into the curled Sleep drawing after frame 25, so
-    /// those sleeping frames must never be selected by live posture tracking.
-    static func postureFrames(for avatar: Avatar) -> Int {
-        avatar.species == .otter ? 26 : 48
+    static let postureFrames = 48
+
+    static func postureFrame(afterWakeFrame frame: Int) -> Int {
+        min(postureFrames - 1, (frame - (OtterAction.wake.frames - 1)) * 2)
     }
 
     static func name(_ avatar: Avatar, _ state: String, _ i: Int) -> String {
-        return "\(avatar.spritePrefix)\(state)\(i)"
+        let prefix = avatar.spritePrefix
+        if state == "Wake" {
+            if i >= OtterAction.wake.frames {
+                return name(avatar, "Posture", postureFrame(afterWakeFrame: i))
+            }
+            return "\(prefix)Wake\(min(15, i / 3))"
+        }
+        if avatar.species == .otter, state == "Posture", i > 25 {
+            return "OtterForwardLean\(i)"
+        }
+        return "\(prefix)\(state)\(i)"
     }
 
     private static let rasterCache: NSCache<NSString, UIImage> = {
@@ -181,7 +190,15 @@ enum OtterSprite {
         // This is only the rare race before background prewarming completes.  Decode the
         // fallback before returning it so even that first draw never swaps in a blank
         // transparent layer on the next display pass.
-        let decoded = image.preparingForDisplay() ?? image
+        let decoded: UIImage
+        if image.size.width > 480 {
+            // The restored source sheet is 800px wide. Cache at the same
+            // raster size as the other companions to keep playback memory stable.
+            decoded = image.preparingThumbnail(of: CGSize(width: 480, height: 432))
+                ?? image.preparingForDisplay() ?? image
+        } else {
+            decoded = image.preparingForDisplay() ?? image
+        }
         rasterCache.setObject(decoded, forKey: key)
         return decoded
     }
@@ -190,7 +207,7 @@ enum OtterSprite {
     /// Calling `UIImage(named:)` here used to hitch precisely when the wearer moved
     /// quickly through a not-yet-decoded posture frame.
     static func primePostureFrames(for avatar: Avatar, around index: Int) {
-        let last = postureFrames(for: avatar) - 1
+        let last = postureFrames - 1
         let names = (max(0, index - 1)...min(last, index + 1)).map {
             name(avatar, "Posture", $0)
         }
@@ -198,10 +215,7 @@ enum OtterSprite {
         guard !missing.isEmpty else { return }
         postureWarmQueue.async {
             for name in missing {
-                guard self.rasterCache.object(forKey: name as NSString) == nil,
-                      let source = UIImage(named: name) else { continue }
-                self.rasterCache.setObject(source.preparingForDisplay() ?? source,
-                                           forKey: name as NSString)
+                _ = self.cachedRaster(named: name)
             }
         }
     }
@@ -214,11 +228,9 @@ enum OtterSprite {
         postureWarmQueue.async {
             guard warmingPosturePrefixes.insert(prefix).inserted else { return }
             defer { warmingPosturePrefixes.remove(prefix) }
-            for i in 0..<postureFrames(for: avatar) {
+            for i in 0..<postureFrames {
                 let name = name(avatar, "Posture", i)
-                guard rasterCache.object(forKey: name as NSString) == nil else { continue }
-                guard let source = UIImage(named: name) else { continue }
-                rasterCache.setObject(source.preparingForDisplay() ?? source, forKey: name as NSString)
+                _ = cachedRaster(named: name)
             }
         }
     }
@@ -232,10 +244,7 @@ enum OtterSprite {
             defer { warmingStatePrefixes.remove(prefix) }
             for i in 0..<idleDurations.count {
                 let name = name(avatar, "Idle", i)
-                guard rasterCache.object(forKey: name as NSString) == nil,
-                      let source = UIImage(named: name) else { continue }
-                rasterCache.setObject(source.preparingForDisplay() ?? source,
-                                       forKey: name as NSString)
+                _ = cachedRaster(named: name)
             }
         }
     }
@@ -249,10 +258,7 @@ enum OtterSprite {
             defer { warmingStatePrefixes.remove(prefix) }
             for i in 0..<action.frames {
                 let name = name(avatar, action.state, i)
-                guard rasterCache.object(forKey: name as NSString) == nil,
-                      let source = UIImage(named: name) else { continue }
-                rasterCache.setObject(source.preparingForDisplay() ?? source,
-                                       forKey: name as NSString)
+                _ = cachedRaster(named: name)
             }
         }
     }
@@ -306,12 +312,10 @@ struct OtterView: View {
             } else if action == .stretch, blinks {
                 recoveryStretch
             } else if let action, blinks {
-                TimelineView(.periodic(from: actionStart, by: action.frameDuration)) { ctx in
+                TimelineView(.animation(minimumInterval: action.frameDuration)) { ctx in
                     // Clamp at the final drawing instead of wrapping to frame zero
                     // if the cleanup task lands a rendering tick late.
-                    let forwardIndex = min(action.frames - 1,
-                                           max(0, Int(ctx.date.timeIntervalSince(actionStart) / action.frameDuration)))
-                    let i = action.playsInReverse ? action.frames - 1 - forwardIndex : forwardIndex
+                    let i = action.frameIndex(at: ctx.date.timeIntervalSince(actionStart))
                     frame(OtterSprite.name(avatar, action.state, i))
                 }
             } else if case .upright = pose, blinks {
@@ -352,6 +356,8 @@ struct OtterView: View {
                 neutralIdleStart = actionStart.addingTimeInterval(OtterAction.wake.duration)
             } else if oldAction == .wake, newAction == nil {
                 neutralIdleStart = .now
+            } else if oldAction == .sleep, newAction == nil {
+                sleepStart = .now
             }
         }
     }
@@ -397,7 +403,7 @@ struct OtterView: View {
 
     /// Shared by live slouching and the short recovery bridge before a stretch.
     private func postureFrame(progress: Double) -> some View {
-        let count = OtterSprite.postureFrames(for: avatar)
+        let count = OtterSprite.postureFrames
         let position = min(1, max(0, progress)) * Double(count - 1)
         let index = min(count - 1, max(0, Int(position.rounded())))
         let _ = OtterSprite.primePostureFrames(for: avatar, around: index)
@@ -497,10 +503,9 @@ struct OtterHeadView: View {
     @ViewBuilder
     var body: some View {
         if avatar.species == .turtle {
-            // TurtleHead is from the retired narrow-eye design. Crop the current Idle0
-            // sprite instead so every profile/selector shows the exact Home companion.
+            // Crop the current idle sprite so the profile uses the same turtle as Today.
             GeometryReader { geometry in
-                Image("TurtleIdle10")
+                Image(OtterSprite.name(avatar, "Idle", 0))
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     // A wider upper-body crop keeps the head and shell comfortably

@@ -26,6 +26,7 @@ struct SettingsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 22) {
                         youCard
+                        companionCard
                         premiumCard
                         postureCard
                         remindersCard
@@ -74,7 +75,7 @@ struct SettingsView: View {
                 .overlay(Circle().stroke(Theme.hairline, lineWidth: 1))
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    TextField("Turtle name", text: $nameDraft)
+                    TextField("Companion name", text: $nameDraft)
                         .font(Theme.display(.title2))
                         .foregroundStyle(Theme.ink)
                         .textInputAutocapitalization(.words)
@@ -94,13 +95,26 @@ struct SettingsView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                Text("Your Turtle Time buddy")
+                Text("Your posture companion")
                     .font(Theme.rounded(.caption, .semibold))
                     .foregroundStyle(Theme.subText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle(18)
+    }
+
+    private var companionCard: some View {
+        SettingsGroup("Companion") {
+            CompanionPicker(premium: store.premium, selection: store.look.species) { species in
+                if species.requiresPremium && !store.premium.isPremiumActive {
+                    showPremium = true
+                } else {
+                    store.selectCompanion(species)
+                }
+            }
+            .padding(12)
+        }
     }
 
     private func saveName() {
@@ -407,6 +421,51 @@ struct FriendSettingsPanel: View {
 }
 
 // MARK: - Building blocks
+
+private struct CompanionPicker: View {
+    @ObservedObject var premium: PremiumStore
+    let selection: Species
+    let select: (Species) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(Species.allCases) { species in
+                let selected = selection == species
+                let locked = species.requiresPremium && !premium.isPremiumActive
+                let shape = RoundedRectangle(cornerRadius: Theme.tileRadius)
+                Button { select(species) } label: {
+                    VStack(spacing: 5) {
+                        Image(OtterSprite.name(Avatar(species: species), "Idle", 0))
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 61)
+                            .accessibilityHidden(true)
+                        HStack(spacing: 3) {
+                            if locked || selected {
+                                Image(systemName: locked ? "lock.fill" : "checkmark")
+                            }
+                            Text(species.name)
+                        }
+                        .font(Theme.rounded(.caption, .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    }
+                    .foregroundStyle(Theme.ink)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 4)
+                    .background(selected ? Theme.companionWash(species) : Theme.paper.opacity(0.45), in: shape)
+                    .overlay(shape.strokeBorder(selected ? Theme.companionAccent(species) : Theme.hairline))
+                    .contentShape(shape)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(species.name)
+                .accessibilityValue(locked ? "Premium" : "")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+}
 
 /// A titled card of rows with an optional footnote under it.
 fileprivate struct SettingsGroup<Content: View>: View {

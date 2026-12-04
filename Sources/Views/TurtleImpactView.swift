@@ -52,12 +52,12 @@ struct TurtleImpactView: View {
             }
 
             VStack(spacing: 5) {
-                Text(completedToday ? "One turtle graduated" : "Sit tall for a turtle")
+                Text(completedToday ? "One companion graduated" : "Sit tall with your companion")
                     .font(Theme.display(.title2))
                     .foregroundStyle(Theme.ink)
                 Text(completedToday
                      ? "You reached one measured upright hour today."
-                     : "One measured upright hour graduates your turtle.")
+                     : "One measured upright hour graduates your companion.")
                     .font(Theme.rounded(.subheadline, .medium))
                     .foregroundStyle(Theme.subText)
                     .multilineTextAlignment(.center)
@@ -100,9 +100,9 @@ struct TurtleImpactView: View {
             impactStep(icon: "earbuds", title: "Track naturally",
                        detail: "Only measured upright time while tracking counts.")
             impactStep(icon: "clock.badge.checkmark", title: "One good hour",
-                       detail: "One hour graduates your named turtle.")
-            impactStep(icon: "tortoise.fill", title: "Meet them in your Aquarium",
-                       detail: "The Aquarium keeps each turtle's name and graduation time.")
+                       detail: "One hour graduates your named companion.")
+            impactStep(icon: "leaf.fill", title: "Meet them in your Garden",
+                       detail: "The Garden keeps each companion’s name and graduation time.")
         }
         .cardStyle(16)
     }

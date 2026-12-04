@@ -24,9 +24,8 @@ final class AppStore: ObservableObject {
 
     // MARK: Durable state
     @Published var game = GameState()
-    /// Sitwell has one companion: the turtle. The stored shape remains for compatibility
-    /// with earlier saves, but it is normalized to turtle on every launch.
-    @Published var look = OtterLook()
+    @Published private(set) var look = OtterLook()
+    private var preferredLook = OtterLook()
     /// What friends call you. Set in onboarding.
     @Published var displayName = ""
     /// False until onboarding is done — RootView shows it until then.
@@ -41,7 +40,7 @@ final class AppStore: ObservableObject {
     let social = SocialStore()
     let premium = PremiumStore()
 
-    /// Which tab is showing (0 Today, 1 Aquarium, 2 Calendar, 3 Analytics, 4 Settings).
+    /// Which tab is showing (0 Today, 1 Garden, 2 Calendar, 3 Analytics, 4 Settings).
     /// Dev affordance: launch on a tab
     /// via `SIMCTL_CHILD_SC_TAB=n xcrun simctl launch …`.
     @Published var selectedTab = 0
@@ -92,7 +91,7 @@ final class AppStore: ObservableObject {
     @Published var slouchSide: SlouchSide = .none
     /// A lightly filtered, non-rounded angle solely for the companion's motion.  The
     /// dashboard continues to use `forwardDeviation` rounded to whole degrees.
-    @Published private(set) var avatarForwardDeviation: Double = 0
+    @Published private var avatarPostureFrame = 0
     @Published var forwardDeviation: Double = 0
     @Published var currentPitch: Double = 0
     @Published var currentAbsoluteTilt: Double = 0
@@ -103,14 +102,6 @@ final class AppStore: ObservableObject {
     static let dozeAfter: TimeInterval = 45
     private var smoothedAvatarDeviation: Double = 0
     private var lastAvatarPosePublish: TimeInterval = -Double.infinity
-    /// The drawing currently on screen.  Sensor readings may jump several degrees between
-    /// samples, but the companion must always travel through every hand-drawn pose.
-    private var displayedAvatarFrame = 0
-    /// Frame zero is shared with idle.  Hold it for two display beats when entering or
-    /// leaving a slouch so a sensor jump cannot cut from idle straight to Posture1.
-    private var postureZeroBridgeActive = false
-    private var postureZeroBridgeTicksRemaining = 0
-
     @Published var isTrackingSession = false {
         didSet {
             guard isTrackingSession != oldValue else { return }
@@ -118,23 +109,22 @@ final class AppStore: ObservableObject {
             if isTrackingSession {
                 beginWakeTransitionIfNeeded()
                 sessionGoodSeconds = 0   // fresh tally for this session's summary
+                postureLiveActivity.start(species: look.species)
                 beginHeadMotionSession()
                 askForNotificationsIfNeeded()
             } else {
+                postureLiveActivity.end()
                 // Drop transient slouch timing so a slouch that straddles the pause isn't
                 // counted as "sustained" across the paused minutes (instant alert on resume).
                 engine.pauseTracking()
                 smoothedAvatarDeviation = 0
-                avatarForwardDeviation = 0
+                beginSleepTransition(from: avatarPostureFrame)
+                avatarPostureFrame = 0
                 lastAvatarPosePublish = -Double.infinity
-                displayedAvatarFrame = 0
-                postureZeroBridgeActive = false
-                postureZeroBridgeTicksRemaining = 0
                 resumeSensingIfPaused()   // never leave the source duty-paused while idle
                 finishAnalyticsRun()
                 finishHeadMotionSession()
                 clearSlouchCoachingState()
-                beginSleepTransition()
             }
         }
     }
@@ -192,7 +182,7 @@ final class AppStore: ObservableObject {
                                wearSettleSeconds: 2,
                                postCalibrationGraceSeconds: 0)
         load()
-        look = OtterLook(species: .turtle)
+        applyPreferredCompanion()
         engine.update(settings: settings)   // sync engine to whatever load() restored
         social.nudgeCooldown = settings.nudgeCooldownMinutes * 60
         postureLiveActivity.endStale()
@@ -204,8 +194,11 @@ final class AppStore: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.isTrackingSession, self.premium.isPremiumActive else { return }
-                    self.beginHeadMotionSession()
+                    guard let self else { return }
+                    self.applyPreferredCompanion()
+                    if self.isTrackingSession && self.premium.isPremiumActive {
+                        self.beginHeadMotionSession()
+                    }
                 }
             }
             .store(in: &premiumCancellables)
@@ -245,19 +238,9 @@ final class AppStore: ObservableObject {
         // No connected AirPods means there is no posture session to mirror.  Go directly
         // to the sleeping pose instead of briefly strolling around as if still on duty.
         guard isTrackingSession else { return .resting }
-        // Every direction uses the same forward-slouch drawings. A lateral lean gets
-        // progressively more pronounced with the measured angle, but never mirrors or
-        // rotates the turtle.
-        let threshold = settings.thresholdDegrees
-        let visualStart = max(1.5, threshold * 0.25)
-        let fullTextNeck = threshold + 20
-        let measuredAmount = min(1, max(0, (avatarForwardDeviation - visualStart)
-                                         / (fullTextNeck - visualStart)))
-        // The engine has already classified this as a forward slouch. Keep a small
-        // visible reminder even while the smoothed avatar deviation is catching up.
-        let forwardReminder = status == .slouching && slouchSide == .forward ? 0.28 : 0
-        let amount = max(measuredAmount, forwardReminder)
-        return amount > 0.001 ? .slouch(amount) : .upright
+        return avatarPostureFrame == 0
+            ? .upright
+            : .slouch(Double(avatarPostureFrame) / Double(OtterSprite.postureFrames - 1))
     }
 
     /// Walking is reserved for an explicit future room interaction.  A disconnected
@@ -297,17 +280,48 @@ final class AppStore: ObservableObject {
         recoveryStretchStart = nil
         recoveryStartProgress = 0
         social.profileChanged()
+        if previous != nil && status != .unavailable {
+            updatePostureLiveActivity()
+        }
+    }
+
+    private func updatePostureLiveActivity(ensureRunning: Bool = false) {
+        guard isTrackingSession else { return }
+        let posture: PostureActivityAttributes.ContentState.Posture = switch status {
+        case .good: .upright
+        case .slouching: .slouching
+        case .calibrating, .unavailable: .calibrating
+        }
+        let state = PostureActivityAttributes.ContentState(
+            posture: posture, goodMinutes: Int(sessionGoodSeconds / 60))
+        if ensureRunning { postureLiveActivity.ensureRunning(with: state) }
+        postureLiveActivity.update(state)
     }
 
     /// Onboarding's last step. Names the turtle and starts everything `onAppActive` held back.
     func completeOnboarding(name: String) {
-        self.look = OtterLook(species: .turtle)
         displayName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         game.nameActiveTurtle(displayName)
         hasOnboarded = true
         Haptics.success()
         save()
         onAppActive()
+    }
+
+    func selectCompanion(_ species: Species) {
+        guard !species.requiresPremium || premium.isPremiumActive else { return }
+        preferredLook = OtterLook(species: species)
+        applyPreferredCompanion()
+        save()
+    }
+
+    private func applyPreferredCompanion() {
+        let accessible = !preferredLook.species.requiresPremium || premium.isPremiumActive
+        let nextLook = accessible ? preferredLook : OtterLook()
+        guard look != nextLook else { return }
+        look = nextLook
+        OtterSprite.warmActionFrames(for: nextLook.avatar, action: .wake)
+        social.profileChanged()
     }
 
     func rename(_ name: String) {
@@ -385,6 +399,7 @@ final class AppStore: ObservableObject {
         if motionAvailable && !isTrackingSession {
             isTrackingSession = true
         }
+        updatePostureLiveActivity(ensureRunning: true)
     }
 
     func onAppInactive() { }
@@ -508,15 +523,20 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private func beginSleepTransition() {
+    private func beginSleepTransition(from postureFrame: Int) {
         guard connectionSleepStart == nil else { return }
         dozing = true
         // Decode the shared wake/sleep sequence before its first changing frame.
         OtterSprite.warmActionFrames(for: look.avatar, action: .wake)
-        let sleepStart = Date()
+        let now = Date()
+        let wakeFrame = connectionWakeStart.map { OtterAction.wake.frameIndex(at: now.timeIntervalSince($0)) }
+            ?? OtterAction.wakeFrame(forPostureFrame: postureFrame)
+        connectionWakeStart = nil
+        let sleepElapsed = Double(OtterAction.sleep.frames - 1 - wakeFrame) * OtterAction.sleep.frameDuration
+        let sleepStart = now.addingTimeInterval(-sleepElapsed)
         connectionSleepStart = sleepStart
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(OtterAction.sleep.duration))
+            try? await Task.sleep(for: .seconds(OtterAction.sleep.duration - sleepElapsed))
             guard self?.connectionSleepStart == sleepStart else { return }
             self?.connectionSleepStart = nil
         }
@@ -534,14 +554,10 @@ final class AppStore: ObservableObject {
         // If Play/reconnect interrupts the reverse sleep sequence, begin Wake on the
         // exact frame currently visible. This avoids jumping all the way into the shell
         // before standing back up.
-        let startingFrame: Int
-        if let sleepStart = interruptedSleepStart {
-            let elapsed = max(0, now.timeIntervalSince(sleepStart))
-            let reverseProgress = min(OtterAction.sleep.frames - 1,
-                                      Int(elapsed / OtterAction.sleep.frameDuration))
-            startingFrame = OtterAction.sleep.frames - 1 - reverseProgress
-        } else {
-            startingFrame = 0
+        let startingFrame = interruptedSleepStart.map { OtterAction.sleep.frameIndex(at: now.timeIntervalSince($0)) } ?? 0
+        if startingFrame >= OtterAction.wake.frames {
+            avatarPostureFrame = OtterSprite.postureFrame(afterWakeFrame: startingFrame)
+            return
         }
         let wakeStart = now.addingTimeInterval(-Double(startingFrame) * OtterAction.wake.frameDuration)
         let remaining = max(OtterAction.wake.frameDuration,
@@ -612,73 +628,24 @@ final class AppStore: ObservableObject {
         if self[keyPath: keyPath] != rounded { self[keyPath: keyPath] = rounded }
     }
 
-    /// Convert the high-frequency sensor stream into the exact discrete pose the sprite
-    /// renderer can show. Publishing every sub-degree sample was invalidating the whole
-    /// SwiftUI tree ~30 times/second even while the displayed frame had not changed.
-    /// A filtered, snapped value gives one stable update per new drawing instead.
+    /// Quantize the motion into a single displayed frame. The slouch reminder
+    /// influences the target before filtering, so crossing the alert threshold
+    /// never jumps directly to the reminder drawing.
     private func publishAvatarDeviation(_ value: Double, timestamp: TimeInterval) {
         let target = max(0, value)
-        smoothedAvatarDeviation += (target - smoothedAvatarDeviation) * 0.30
-        // Publishing only when a drawing changes keeps the rest of SwiftUI inexpensive;
-        // 45 Hz makes the 48-frame pose sequence feel continuous on a quick movement.
-        guard timestamp - lastAvatarPosePublish >= 1.0 / 45.0 else { return }
+        smoothedAvatarDeviation += (target - smoothedAvatarDeviation) * 0.25
+        // The wake sequence ends on neutral. Start responding from that exact
+        // frame once wake finishes, even if the user moved during the gesture.
+        guard connectionWakeStart == nil, timestamp - lastAvatarPosePublish >= 1.0 / 45.0 else { return }
         lastAvatarPosePublish = timestamp
 
-        let visualStart = max(1.5, settings.thresholdDegrees * 0.25)
-        let fullTextNeck = settings.thresholdDegrees + 20
-        let progress = min(1, max(0, (smoothedAvatarDeviation - visualStart)
-                                  / (fullTextNeck - visualStart)))
-        let frameCount = 47 // 48 drawings, including the upright endpoint.
-        let targetFrame = min(frameCount, max(0, Int((progress * Double(frameCount)).rounded())))
-        // This is visually Posture0 (the exact Idle0 raster) while still selecting the
-        // posture renderer rather than the independently ticking idle loop.
-        let postureZeroDeviation = visualStart + (fullTextNeck - visualStart) * 0.0001
-
-        if targetFrame > 0, displayedAvatarFrame == 0, !postureZeroBridgeActive {
-            postureZeroBridgeActive = true
-            postureZeroBridgeTicksRemaining = 1
-            avatarForwardDeviation = postureZeroDeviation
-            return
-        }
-        if postureZeroBridgeActive {
-            if postureZeroBridgeTicksRemaining > 0 {
-                postureZeroBridgeTicksRemaining -= 1
-                avatarForwardDeviation = postureZeroDeviation
-                return
-            }
-            // If the wearer settled back before Frame 1, quietly return to idle.
-            if targetFrame == 0, displayedAvatarFrame == 0 {
-                postureZeroBridgeActive = false
-                avatarForwardDeviation = 0
-                return
-            }
-            postureZeroBridgeActive = false
-        }
-        // Never skip a drawing.  This is especially important at 11°–15°, where a normal
-        // sensor update can cross more than one visual threshold in a single sample.
-        let nextFrame: Int
-        if targetFrame > displayedAvatarFrame {
-            nextFrame = displayedAvatarFrame + 1
-        } else if targetFrame < displayedAvatarFrame {
-            nextFrame = displayedAvatarFrame - 1
-        } else {
-            return
-        }
-        displayedAvatarFrame = nextFrame
-        if nextFrame == 0, targetFrame == 0 {
-            // The reverse trip also ends on the common neutral frame before idle resumes.
-            postureZeroBridgeActive = true
-            postureZeroBridgeTicksRemaining = 1
-            avatarForwardDeviation = postureZeroDeviation
-            return
-        }
-        let snappedProgress = Double(nextFrame) / Double(frameCount)
-        let snappedDeviation = snappedProgress == 0
-            ? 0
-            : visualStart + snappedProgress * (fullTextNeck - visualStart)
-        if abs(avatarForwardDeviation - snappedDeviation) > 0.0001 {
-            avatarForwardDeviation = snappedDeviation
-        }
+        let progress = min(1, max(0, smoothedAvatarDeviation / 16))
+        let position = progress * Double(OtterSprite.postureFrames - 1)
+        let delta = position - Double(avatarPostureFrame)
+        // A small dead band keeps sensor noise from alternately drawing two poses.
+        guard abs(delta) >= 0.7 else { return }
+        let steps = abs(delta) > 10 ? 2 : 1
+        avatarPostureFrame += delta > 0 ? steps : -steps
     }
 
     /// A sustained slouch always becomes a real system notification. NotificationManager's
@@ -790,10 +757,6 @@ final class AppStore: ObservableObject {
         forwardDeviation = 0
         slouchSide = .none
         smoothedAvatarDeviation = 0
-        avatarForwardDeviation = 0
-        displayedAvatarFrame = 0
-        postureZeroBridgeActive = false
-        postureZeroBridgeTicksRemaining = 0
         engine.recalibrate()
         Haptics.tap()
     }
@@ -838,6 +801,7 @@ final class AppStore: ObservableObject {
             case .calibrating, .unavailable:
                 finishAnalyticsRun()                         // don't reward/penalize
             }
+            updatePostureLiveActivity()
         } else {
             finishAnalyticsRun()
         }
@@ -940,10 +904,10 @@ final class AppStore: ObservableObject {
         if good > 0,
            !game.activeTurtleName.isEmpty,
            game.earnTurtleCarePledgeIfEligible(dayKey: key, goodSeconds: rec.good) {
-            let grown = game.applyCarePledgeToActiveTurtle(dayKey: key)
+            let grown = game.applyCarePledgeToActiveTurtle(dayKey: key, species: look.species)
             if let grown {
                 turtleCareCelebration = TurtleCareCelebration(
-                    message: "\(grown.name) graduated in \(grown.daysToGrow) \(grown.daysToGrow == 1 ? "day" : "days") and joined your Aquarium.")
+                    message: "\(grown.name) graduated in \(grown.daysToGrow) \(grown.daysToGrow == 1 ? "day" : "days") and joined your Companion Garden.")
             }
             Haptics.success()
             // The ten-second autosave is normally enough for posture totals, but a newly
@@ -1018,14 +982,14 @@ final class AppStore: ObservableObject {
 
     /// Exercises the same completion path as the measured one-hour target without
     /// changing a person's real posture totals. Intended only for visual QA of the
-    /// graduation banner and Aquarium card.
+    /// graduation banner and Garden card.
     func debugGraduateTurtle() {
         if game.activeTurtleName.isEmpty {
             game.nameActiveTurtle("Moss")
         }
-        guard let grown = game.applyCarePledgeToActiveTurtle(dayKey: DayKey.key(for: Date())) else { return }
+        guard let grown = game.applyCarePledgeToActiveTurtle(dayKey: DayKey.key(for: Date()), species: look.species) else { return }
         turtleCareCelebration = TurtleCareCelebration(
-            message: "\(grown.name) graduated in \(grown.daysToGrow) \(grown.daysToGrow == 1 ? "day" : "days") and joined your Aquarium.")
+            message: "\(grown.name) graduated in \(grown.daysToGrow) \(grown.daysToGrow == 1 ? "day" : "days") and joined your Companion Garden.")
         Haptics.success()
         save()
     }
@@ -1113,7 +1077,7 @@ final class AppStore: ObservableObject {
     }
 
     func save() {
-        let snap = Snapshot(game: game, look: look,
+        let snap = Snapshot(game: game, look: preferredLook,
                             displayName: displayName, hasOnboarded: hasOnboarded,
                             ownedIDs: nil, settings: settings, dailyLog: dailyLog)
         if let data = try? JSONEncoder().encode(snap) {
@@ -1132,9 +1096,7 @@ final class AppStore: ObservableObject {
             return
         }
         game = snap.game
-        // Earlier versions stored Otter and Fox selections. Sitwell is now intentionally
-        // turtle-only, so those saves always migrate to the same turtle experience.
-        look = OtterLook(species: .turtle)
+        preferredLook = snap.look ?? OtterLook()
         displayName = snap.displayName
         hasOnboarded = snap.hasOnboarded
         // Wardrobe pieces and desk things were taken out of the shop (Oct 2026): give back

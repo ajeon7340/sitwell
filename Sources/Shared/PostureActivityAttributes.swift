@@ -7,13 +7,13 @@ import Foundation
 /// ActivityKit matches activities by the attribute type's shape, so it must never drift.
 struct PostureActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        /// True while the user is currently slouching — drives the island's color and copy.
-        var isSlouching: Bool
+        enum Posture: String, Codable, Hashable {
+            case calibrating, upright, slouching
+        }
+
+        var posture: Posture
         /// Whole minutes of good posture accrued this session.
         var goodMinutes: Int
-        /// Advanced by the app's 1 Hz heartbeat. A keep-fresh signal: every tick pushes a new
-        /// state, so a dropped/reordered color update self-heals within a second.
-        var walkFrame: Int = 0
     }
 
     /// When the session began; fixed for the life of one activity (drives the live timer).

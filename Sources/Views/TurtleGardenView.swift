@@ -1,7 +1,7 @@
 import SwiftUI
 import Foundation
 
-/// A compact collection of the turtles completed through Turtle Time.
+/// The active companion and the companions who completed an upright hour.
 struct TurtleGardenView: View {
     @EnvironmentObject private var store: AppStore
     @State private var nextName = ""
@@ -33,7 +33,7 @@ struct TurtleGardenView: View {
                 AppBackground()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        ScreenHeader(title: "Aquarium",
+                        ScreenHeader(title: "Companion Garden",
                                      subtitle: "\(store.game.grownTurtles.count) collected") { EmptyView() }
 
                         activeTurtleCard
@@ -49,7 +49,7 @@ struct TurtleGardenView: View {
                             firstTurtlePlaceholder
                         } else {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text("Turtle dex")
+                                Text("Collection")
                                     .font(Theme.display(.title2))
                                     .foregroundStyle(Theme.ink)
                                 LazyVGrid(columns: [
@@ -84,9 +84,9 @@ struct TurtleGardenView: View {
         if activeName.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center, spacing: 14) {
-                    turtlePreview(size: 82, blinks: false)
+                    companionPreview(avatar: store.look.avatar, size: 82)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Name a turtle")
+                        Text("Name your companion")
                             .font(Theme.display(.title3))
                             .foregroundStyle(Theme.ink)
                         Text("One upright hour graduates them.")
@@ -95,7 +95,7 @@ struct TurtleGardenView: View {
                     }
                 }
                 HStack(spacing: 10) {
-                    TextField("Turtle name", text: $nextName)
+                    TextField("Companion name", text: $nextName)
                         .font(Theme.rounded(.body, .semibold))
                         .textInputAutocapitalization(.words)
                         .submitLabel(.done)
@@ -120,7 +120,7 @@ struct TurtleGardenView: View {
         } else {
             VStack(alignment: .leading, spacing: 13) {
                 HStack(spacing: 14) {
-                    turtlePreview(size: 96, blinks: true, pose: store.otterPose)
+                    companionPreview(avatar: store.look.avatar, size: 96, live: true)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(activeName)
                             .font(Theme.display(.title2))
@@ -154,7 +154,7 @@ struct TurtleGardenView: View {
 
     private var firstTurtlePlaceholder: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Your first turtle")
+            Text("Your first companion")
                 .font(Theme.display(.title3))
                 .foregroundStyle(Theme.ink)
             Text("One measured upright hour graduates it.")
@@ -178,7 +178,7 @@ struct TurtleGardenView: View {
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Theme.green)
                 }
-                turtlePreview(size: 94, blinks: false)
+                companionPreview(avatar: turtle.avatar, size: 94)
                     .frame(maxWidth: .infinity)
                 Text(turtle.name)
                     .font(Theme.display(.title3))
@@ -193,7 +193,7 @@ struct TurtleGardenView: View {
         .cardStyle(14)
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Turtle number \(number), \(turtle.name), graduated in \(turtle.daysToGrow) days")
+        .accessibilityLabel("\(turtle.avatar.species.name) number \(number), \(turtle.name), graduated in \(turtle.daysToGrow) days")
         .accessibilityHint("Shows \(turtle.name)'s graduation")
     }
 
@@ -203,13 +203,14 @@ struct TurtleGardenView: View {
         nameFocused = false
     }
 
-    /// The Aquarium needs an actual resident, not just a profile icon. Keep the full
-    /// character on a stable feet anchor while the active turtle can quietly breathe.
-    private func turtlePreview(size: CGFloat, blinks: Bool, pose: OtterPose = .upright) -> some View {
-        ZStack(alignment: .bottom) {
-            Circle()
-                .fill(Theme.greenLight)
-            OtterView(avatar: Avatar(species: .turtle), pose: pose, blinks: blinks)
+    private func companionPreview(avatar: Avatar, size: CGFloat, live: Bool = false) -> some View {
+        let sleep = live ? store.connectionSleepStart : nil
+        let wake = live ? store.connectionWakeStart : nil
+        let action: OtterAction? = sleep != nil ? .sleep : (wake != nil ? .wake : nil)
+        return ZStack(alignment: .bottom) {
+            Circle().fill(Theme.greenLight)
+            OtterView(avatar: avatar, pose: live ? store.otterPose : .upright, blinks: live,
+                      action: action, actionStart: sleep ?? wake ?? .distantPast)
                 .frame(width: size * 0.92, height: size * 0.82)
                 .padding(.bottom, size * 0.04)
         }
@@ -234,7 +235,7 @@ private struct TurtleGraduationSheet: View {
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var shareText: String {
-        "I graduated \(trimmedName.isEmpty ? turtle.name : trimmedName) in Sitwell in \(turtle.daysToGrow) \(turtle.daysToGrow == 1 ? "day" : "days") 🐢"
+        "I graduated \(trimmedName.isEmpty ? turtle.name : trimmedName) in Sitwell in \(turtle.daysToGrow) \(turtle.daysToGrow == 1 ? "day" : "days")"
     }
 
     var body: some View {
@@ -242,7 +243,7 @@ private struct TurtleGraduationSheet: View {
             turtleBadge
 
             HStack(spacing: 8) {
-                TextField("Turtle name", text: $name)
+                TextField("Companion name", text: $name)
                     .font(Theme.display(.title2))
                     .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.center)
@@ -335,7 +336,7 @@ private struct TurtleGraduationSheet: View {
     private var turtleBadge: some View {
         ZStack {
             Circle().fill(Theme.greenLight).frame(width: 112, height: 112)
-            OtterView(avatar: Avatar(species: .turtle), pose: .upright, blinks: false)
+            OtterView(avatar: turtle.avatar, pose: .upright, blinks: false)
                 .frame(width: 100, height: 90)
         }
         .accessibilityHidden(true)

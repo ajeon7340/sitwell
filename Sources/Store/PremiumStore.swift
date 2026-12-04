@@ -44,15 +44,9 @@ final class PremiumStore: ObservableObject {
             return "\(product.displayPrice) / \(period)"
         }
         #if DEBUG
-        // The on-device Premium preview deliberately has no StoreKit transaction. Keep
-        // the configured monthly price visible so the active-state UI is testable and
-        // never looks like it lost the subscription amount.
-        if debugPremiumOverride { return "$4.99 / month" }
+        if debugPremiumOverride { return "$1.99 / month" }
         #endif
-        // Product metadata can arrive a beat after an entitlement refresh. The current
-        // released offering is the monthly $4.99 plan, so retain a truthful active label
-        // until StoreKit fills in the localized product display price.
-        if activeProductID == Self.monthlyID { return "$4.99 / month" }
+        // Wait for StoreKit to provide the current price in the user's currency.
         return nil
     }
 

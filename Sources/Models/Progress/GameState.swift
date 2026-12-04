@@ -1,21 +1,25 @@
 import Foundation
 
-/// A turtle graduated after its owner completed one measured upright hour. The dates are
-/// retained so the Aquarium can show the honest elapsed calendar time for that turtle.
+/// A companion added to the garden after one measured upright hour.
 struct GrownTurtle: Codable, Equatable, Identifiable {
     let id: UUID
     var name: String
     let startedAt: Date
     let completedAt: Date
     let pledgeDays: Int
+    // Records written before companion selection contain no species.
+    private let species: Species?
+
+    var avatar: Avatar { Avatar(species: species ?? .turtle) }
 
     init(id: UUID = UUID(), name: String, startedAt: Date, completedAt: Date,
-         pledgeDays: Int = 1) {
+         pledgeDays: Int = 1, species: Species = .turtle) {
         self.id = id
         self.name = name
         self.startedAt = startedAt
         self.completedAt = completedAt
         self.pledgeDays = pledgeDays
+        self.species = species == .turtle ? nil : species
     }
 
     /// Inclusive calendar days: a turtle finished on the seventh consecutive day reads
@@ -125,11 +129,12 @@ struct GameState: Codable, Equatable {
     /// day can still graduate at most one turtle, which prevents a long session from
     /// creating duplicate entries while keeping the user-facing rule beautifully simple.
     @discardableResult
-    mutating func applyCarePledgeToActiveTurtle(dayKey: String, at date: Date = Date()) -> GrownTurtle? {
+    mutating func applyCarePledgeToActiveTurtle(dayKey: String, at date: Date = Date(),
+                                              species: Species = .turtle) -> GrownTurtle? {
         guard !activeTurtleName.isEmpty else { return nil }
         let startedAt = activeTurtleStartedAt ?? date
         let grown = GrownTurtle(name: activeTurtleName, startedAt: startedAt, completedAt: date,
-                                pledgeDays: 1)
+                                pledgeDays: 1, species: species)
         grownTurtles.insert(grown, at: 0)
         activeTurtleName = ""
         activeTurtleStartedAt = nil
