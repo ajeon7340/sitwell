@@ -246,12 +246,6 @@
 	<string>$(SITWELL_BANNER_AD_UNIT_ID)</string>
 	<key>SitwellRewardedAdUnitID</key>
 	<string>$(SITWELL_REWARDED_AD_UNIT_ID)</string>
-	<key>UIAppFonts</key>
-	<array>
-		<string>Dongle-Light.ttf</string>
-		<string>Dongle-Regular.ttf</string>
-		<string>Dongle-Bold.ttf</string>
-	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

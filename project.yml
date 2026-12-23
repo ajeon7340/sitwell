@@ -18,7 +18,7 @@ settings:
 packages:
   GoogleMobileAds:
     url: https://github.com/googleads/swift-package-manager-google-mobile-ads.git
-    exactVersion: 12.14.0
+    exactVersion: 13.11.0
 
 targets:
   Sitwell:
@@ -33,7 +33,6 @@ targets:
       - path: Resources/SpeciesSprites.xcassets
       - path: Resources/SpeciesHeads.xcassets
       - path: Resources/en.lproj
-      - path: Resources/Fonts
       - path: Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
     # NOTE: this `properties:` block is the SINGLE SOURCE OF TRUTH for Info.plist —
@@ -48,10 +47,6 @@ targets:
         CFBundleIconName: AppIcon
         CFBundleDevelopmentRegion: en
         UILaunchScreen: {}
-        UIAppFonts:
-          - Dongle-Light.ttf
-          - Dongle-Regular.ttf
-          - Dongle-Bold.ttf
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSMotionUsageDescription: "Sitwell uses head motion from your headphones to detect slouching and remind you to sit up. Motion data stays on your iPhone."

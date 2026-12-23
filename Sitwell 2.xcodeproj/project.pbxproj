@@ -1,0 +1,943 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		08DB75880018796F1434CC49 /* PostureEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE3CF69FAEC711E2D6E2978 /* PostureEngine.swift */; };
+		0B2A2FAE1FEE3C0E560415DA /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8050AC13B10BC057BBC4BA45 /* RootView.swift */; };
+		0E764EE743128DA73B885D8E /* InAppWebSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 364628C111B1F2E0416F41D9 /* InAppWebSheet.swift */; };
+		1027A4AF112B11EA116AE501 /* OnboardingAccessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC065B2A52EFDDC38C10B76D /* OnboardingAccessView.swift */; };
+		10F0A02AD90D3E2516153F16 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B26557758843A9C36B373CC4 /* Theme.swift */; };
+		115DBB09F8052713022B0F1E /* SocialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 772946A0A1F1805AB61FCB1D /* SocialStore.swift */; };
+		11629AB9750D666923CF9E05 /* SitwellShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3D915BC8225B557AEC428C /* SitwellShortcuts.swift */; };
+		1D7FCCC5AE85ED759D9933E1 /* HeadphoneMotionSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 844A53CA34748D3EED439574 /* HeadphoneMotionSource.swift */; };
+		2245A8FC2F7954F7B6EC745D /* OtterHeads.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AB94863C564BCC8E446DC0D9 /* OtterHeads.xcassets */; };
+		242D9E55495A0D40B72E5EA5 /* StatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 292EBF24FE59AE4135F94F2F /* StatsView.swift */; };
+		27307C50554921D5C3AF310D /* ColorHex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A515621D15B344EE6D24CB1 /* ColorHex.swift */; };
+		29F128EB37405989E5E43A2A /* Meadow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73809E70322A3917BAA42289 /* Meadow.swift */; };
+		2C21476B0699796D73134237 /* PremiumStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFC707EBA2ACAE3B0D00F73C /* PremiumStore.swift */; };
+		30CDAD2ACEDDE6D32A8E9897 /* Otter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4D0230B75FAF7A643C72B1B /* Otter.swift */; };
+		4128681D6A54AC8BE17FBC47 /* Dongle-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A03FCB1DCA5D772A8563CF37 /* Dongle-Bold.ttf */; };
+		41C029406812F943C375ABFD /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9EE7EC9352CC2C2834C53370 /* OFL.txt */; };
+		47826F5407ED7E750AD1DE0F /* NotificationCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12DCA93BE7D9F6C8829E7FF2 /* NotificationCopyTests.swift */; };
+		481FD2FE630CBB4EAD2D5281 /* GameState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 913B0427BDDA8A34C3B366E1 /* GameState.swift */; };
+		4B8726E3424B15FDB9A1E563 /* GameStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A78AAAA7F92EC2D75D3D9D33 /* GameStateTests.swift */; };
+		4F887200DE51EE275BC1E857 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FDDC0BAB799347A0971BCC8 /* SettingsView.swift */; };
+		529BA91C65AC729219F6A83E /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50686530B4D583FC443F7BFF /* NotificationManager.swift */; };
+		5429A7B5FCE3A4A84246686A /* Otter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4D0230B75FAF7A643C72B1B /* Otter.swift */; };
+		549B6577996E55A533EAE5CF /* SpeciesSprites.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 64C72670C58BF1E49E99AB50 /* SpeciesSprites.xcassets */; };
+		5FB832A022B9AF5E616E5F9C /* OnboardingNudges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EF860791F08B183C693B878 /* OnboardingNudges.swift */; };
+		651C334F4A41DB100DFBDE7B /* PostureActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48CA72D6E9C84A4BE31C41D4 /* PostureActivityAttributes.swift */; };
+		6658913CB1730F976F792AC2 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = E5EA1DDAB89EE03F8F1F79BC /* GoogleMobileAds */; };
+		6A76F14CB4BF7656B87F5063 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 43A977970D4E8A2E1107DE5E /* Assets.xcassets */; };
+		6D445BE4D7F939229A7A18B6 /* CompanionScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03681150D360033595A2C7FE /* CompanionScene.swift */; };
+		6DC3E94C0394A17BF7D42AE1 /* DayRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C54F1E2393393A1B670414A /* DayRecord.swift */; };
+		6F4ACF4F639EE8569D1CD358 /* OtterSprites.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BE1884DA6162FDC9F41D8C2F /* OtterSprites.xcassets */; };
+		6FC4663BE5AF9E64A29A505D /* Dongle-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B2207393FE8BF750067C93F6 /* Dongle-Regular.ttf */; };
+		7114D63F0701924BF6CF335C /* PostureEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FFC1506580789B2C10B75DF /* PostureEngineTests.swift */; };
+		74A09A868703C25DDCBB1C8C /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710696BE65409CA4B0D5D616 /* AppLinks.swift */; };
+		756FCC9291394864433F938A /* PremiumAnalyticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3D204E4039ABC485375EB63 /* PremiumAnalyticsView.swift */; };
+		772233B045A8255FEE02D998 /* SocialSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAFE199C543483454B05CDFA /* SocialSafetyTests.swift */; };
+		777F41FB076B4DD77E551E28 /* SitwellApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEFC3B80DE4A6B42D7786703 /* SitwellApp.swift */; };
+		79F03E81A679C860200A359E /* MotionSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEA6F8AD9E06BFB9BBEBA62 /* MotionSource.swift */; };
+		7B430CF4D02F9B3A3191E90A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B90D4EDCE8C336F0363657F1 /* Assets.xcassets */; };
+		7DBFFEE0B35085C6D62BAEC1 /* PostureStatsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 887BCAADC9B660BFF3F84A68 /* PostureStatsTests.swift */; };
+		8802DB508F6A52355DAD6A71 /* SpeciesHeads.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 69C00EA27376C6B210F318DF /* SpeciesHeads.xcassets */; };
+		962D8FFD68DF0FFC7F30146D /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFFFE0F5A80BB3D63623DDB /* HomeView.swift */; };
+		9A47B833D473092D4F697AB5 /* PostureLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 217636EE2FBBE219D911D242 /* PostureLiveActivity.swift */; };
+		9C1D2F8BC1468B0ECB1465E3 /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01704D92A3CD7AC6883D5730 /* Haptics.swift */; };
+		A036B4532AD61A672003EB3A /* PostureStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F4F61E92050B66255A59CEB /* PostureStats.swift */; };
+		A1E422B85AD451AA30FB2D38 /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44234901E048AD42CA2E7381 /* AppStore.swift */; };
+		A380B5F306723697CD9001D7 /* SitwellWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 16758304D489E032E6663340 /* SitwellWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A728DE9BD07965DE09462304 /* CompanionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5415BCF14BED0B5E36F3704C /* CompanionTests.swift */; };
+		A8D5D8DC3549B291D1B3AF1D /* FriendsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A72EE943240B47A69625EC3 /* FriendsView.swift */; };
+		B36A4DEA92BA6DD41C6EB03B /* Dongle-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 892EE7C84EC749B70C16A8C1 /* Dongle-Light.ttf */; };
+		BAC1B20A54016D1EA441778C /* OtterHeads.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AB94863C564BCC8E446DC0D9 /* OtterHeads.xcassets */; };
+		D43CDBA24C45D2D78EB3F90E /* PostureActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48CA72D6E9C84A4BE31C41D4 /* PostureActivityAttributes.swift */; };
+		DCCD64E5173A3AD8D5FD5A49 /* PostureSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57C45AA37BF68F67F000479F /* PostureSettings.swift */; };
+		E02D61543EA5ACCD2FF7242A /* SimulatedMotionSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF4C16D070FC2CDB0F7E4F4F /* SimulatedMotionSource.swift */; };
+		E03F74E9E07BB333672E51BE /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = FC47EFE9DDC9FF8415D32706 /* PrivacyInfo.xcprivacy */; };
+		E1C39F81DB3BCBF48C35864E /* ProgressModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 006C6F723C5C095FDC7358CF /* ProgressModelTests.swift */; };
+		E5B0CEF997FAED07CD1743B1 /* SpriteAssetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C7CF99C1B0D79ACD8DF7989 /* SpriteAssetTests.swift */; };
+		E934DD92CA86E933B233C29D /* ColorHex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A515621D15B344EE6D24CB1 /* ColorHex.swift */; };
+		E99AAC431E066CEEA0187225 /* SitwellWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B3B88E4E6C5EFDB71B76628 /* SitwellWidgets.swift */; };
+		EC59327AA7C6A4B5EC878FAC /* FriendModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8764C4E404288341025D4253 /* FriendModels.swift */; };
+		EEA1ECCDEDC45A74070C7E00 /* SpeciesHeads.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 69C00EA27376C6B210F318DF /* SpeciesHeads.xcassets */; };
+		F0BCA60FFA273BD083A4C057 /* SitwellAds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D159ABF87CD7CC30DAF3BC1 /* SitwellAds.swift */; };
+		F21B487047587BE42E3D728B /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EE7D646361924BBED8AD57 /* OnboardingView.swift */; };
+		F33E6E0F17F8B28FCFA3C298 /* SocialBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83CAE9D6DE2169135E73FD65 /* SocialBackend.swift */; };
+		FB27FB0FB3456422B3D346EC /* MotionSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F0EA333767790FE527D216D /* MotionSample.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		968B31FA9745445AE24B7ECF /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8B2D53624226DA21D6559E72 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E85C870431E96D5035326D8F;
+			remoteInfo = SitwellWidgets;
+		};
+		C2CCEBA627DF35F8B57D765B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8B2D53624226DA21D6559E72 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0F9878B374DBE52C6B7F9A69;
+			remoteInfo = Sitwell;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A2F54893835299380F3A1404 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A380B5F306723697CD9001D7 /* SitwellWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		006C6F723C5C095FDC7358CF /* ProgressModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressModelTests.swift; sourceTree = "<group>"; };
+		01704D92A3CD7AC6883D5730 /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
+		03681150D360033595A2C7FE /* CompanionScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionScene.swift; sourceTree = "<group>"; };
+		0A3D915BC8225B557AEC428C /* SitwellShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SitwellShortcuts.swift; sourceTree = "<group>"; };
+		0A72EE943240B47A69625EC3 /* FriendsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendsView.swift; sourceTree = "<group>"; };
+		12DCA93BE7D9F6C8829E7FF2 /* NotificationCopyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationCopyTests.swift; sourceTree = "<group>"; };
+		16758304D489E032E6663340 /* SitwellWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SitwellWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		1FDDC0BAB799347A0971BCC8 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		1FFC1506580789B2C10B75DF /* PostureEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureEngineTests.swift; sourceTree = "<group>"; };
+		217636EE2FBBE219D911D242 /* PostureLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureLiveActivity.swift; sourceTree = "<group>"; };
+		292EBF24FE59AE4135F94F2F /* StatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsView.swift; sourceTree = "<group>"; };
+		2A515621D15B344EE6D24CB1 /* ColorHex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorHex.swift; sourceTree = "<group>"; };
+		2F0EA333767790FE527D216D /* MotionSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionSample.swift; sourceTree = "<group>"; };
+		364628C111B1F2E0416F41D9 /* InAppWebSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InAppWebSheet.swift; sourceTree = "<group>"; };
+		3C54F1E2393393A1B670414A /* DayRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayRecord.swift; sourceTree = "<group>"; };
+		43A977970D4E8A2E1107DE5E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		44234901E048AD42CA2E7381 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
+		48CA72D6E9C84A4BE31C41D4 /* PostureActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureActivityAttributes.swift; sourceTree = "<group>"; };
+		4F4F61E92050B66255A59CEB /* PostureStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureStats.swift; sourceTree = "<group>"; };
+		503590F6A50594C7945920B1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		50686530B4D583FC443F7BFF /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		5415BCF14BED0B5E36F3704C /* CompanionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionTests.swift; sourceTree = "<group>"; };
+		57C45AA37BF68F67F000479F /* PostureSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureSettings.swift; sourceTree = "<group>"; };
+		64C72670C58BF1E49E99AB50 /* SpeciesSprites.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = SpeciesSprites.xcassets; sourceTree = "<group>"; };
+		65CA27050D849A22F305A706 /* Sitwell.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Sitwell.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		69C00EA27376C6B210F318DF /* SpeciesHeads.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = SpeciesHeads.xcassets; sourceTree = "<group>"; };
+		6D159ABF87CD7CC30DAF3BC1 /* SitwellAds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SitwellAds.swift; sourceTree = "<group>"; };
+		710696BE65409CA4B0D5D616 /* AppLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLinks.swift; sourceTree = "<group>"; };
+		73809E70322A3917BAA42289 /* Meadow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Meadow.swift; sourceTree = "<group>"; };
+		772946A0A1F1805AB61FCB1D /* SocialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialStore.swift; sourceTree = "<group>"; };
+		7EF860791F08B183C693B878 /* OnboardingNudges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingNudges.swift; sourceTree = "<group>"; };
+		8050AC13B10BC057BBC4BA45 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		83CAE9D6DE2169135E73FD65 /* SocialBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialBackend.swift; sourceTree = "<group>"; };
+		844A53CA34748D3EED439574 /* HeadphoneMotionSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeadphoneMotionSource.swift; sourceTree = "<group>"; };
+		8764C4E404288341025D4253 /* FriendModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendModels.swift; sourceTree = "<group>"; };
+		887BCAADC9B660BFF3F84A68 /* PostureStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureStatsTests.swift; sourceTree = "<group>"; };
+		892EE7C84EC749B70C16A8C1 /* Dongle-Light.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Dongle-Light.ttf"; sourceTree = "<group>"; };
+		8B3B88E4E6C5EFDB71B76628 /* SitwellWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SitwellWidgets.swift; sourceTree = "<group>"; };
+		8CFFFE0F5A80BB3D63623DDB /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		913B0427BDDA8A34C3B366E1 /* GameState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameState.swift; sourceTree = "<group>"; };
+		9C7CF99C1B0D79ACD8DF7989 /* SpriteAssetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpriteAssetTests.swift; sourceTree = "<group>"; };
+		9EE7EC9352CC2C2834C53370 /* OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
+		A03FCB1DCA5D772A8563CF37 /* Dongle-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Dongle-Bold.ttf"; sourceTree = "<group>"; };
+		A78AAAA7F92EC2D75D3D9D33 /* GameStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStateTests.swift; sourceTree = "<group>"; };
+		AAFE199C543483454B05CDFA /* SocialSafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialSafetyTests.swift; sourceTree = "<group>"; };
+		AB94863C564BCC8E446DC0D9 /* OtterHeads.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = OtterHeads.xcassets; sourceTree = "<group>"; };
+		AEFC3B80DE4A6B42D7786703 /* SitwellApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SitwellApp.swift; sourceTree = "<group>"; };
+		B2207393FE8BF750067C93F6 /* Dongle-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Dongle-Regular.ttf"; sourceTree = "<group>"; };
+		B26557758843A9C36B373CC4 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		B4D0230B75FAF7A643C72B1B /* Otter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Otter.swift; sourceTree = "<group>"; };
+		B90D4EDCE8C336F0363657F1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BE1884DA6162FDC9F41D8C2F /* OtterSprites.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = OtterSprites.xcassets; sourceTree = "<group>"; };
+		BFC707EBA2ACAE3B0D00F73C /* PremiumStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PremiumStore.swift; sourceTree = "<group>"; };
+		D0EB0E681C5336B5C9E5D83D /* en.lproj */ = {isa = PBXFileReference; path = en.lproj; sourceTree = "<group>"; };
+		D5EE7D646361924BBED8AD57 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		DCCBE5658FD429BB3D1E5889 /* SitwellTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SitwellTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		DF4C16D070FC2CDB0F7E4F4F /* SimulatedMotionSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatedMotionSource.swift; sourceTree = "<group>"; };
+		E3D204E4039ABC485375EB63 /* PremiumAnalyticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PremiumAnalyticsView.swift; sourceTree = "<group>"; };
+		EBE3CF69FAEC711E2D6E2978 /* PostureEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureEngine.swift; sourceTree = "<group>"; };
+		EC065B2A52EFDDC38C10B76D /* OnboardingAccessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingAccessView.swift; sourceTree = "<group>"; };
+		FC47EFE9DDC9FF8415D32706 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		FFEA6F8AD9E06BFB9BBEBA62 /* MotionSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionSource.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D536A31D02C8728400BB349F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6658913CB1730F976F792AC2 /* GoogleMobileAds in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1B1E26D6F984354DFE5F54C4 /* Store */ = {
+			isa = PBXGroup;
+			children = (
+				44234901E048AD42CA2E7381 /* AppStore.swift */,
+				BFC707EBA2ACAE3B0D00F73C /* PremiumStore.swift */,
+			);
+			path = Store;
+			sourceTree = "<group>";
+		};
+		2364367AF41BEA11C6349AD2 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				5415BCF14BED0B5E36F3704C /* CompanionTests.swift */,
+				A78AAAA7F92EC2D75D3D9D33 /* GameStateTests.swift */,
+				12DCA93BE7D9F6C8829E7FF2 /* NotificationCopyTests.swift */,
+				1FFC1506580789B2C10B75DF /* PostureEngineTests.swift */,
+				887BCAADC9B660BFF3F84A68 /* PostureStatsTests.swift */,
+				006C6F723C5C095FDC7358CF /* ProgressModelTests.swift */,
+				AAFE199C543483454B05CDFA /* SocialSafetyTests.swift */,
+				9C7CF99C1B0D79ACD8DF7989 /* SpriteAssetTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		2939A1AE789756708B82F5A2 /* Progress */ = {
+			isa = PBXGroup;
+			children = (
+				3C54F1E2393393A1B670414A /* DayRecord.swift */,
+				913B0427BDDA8A34C3B366E1 /* GameState.swift */,
+				4F4F61E92050B66255A59CEB /* PostureStats.swift */,
+			);
+			path = Progress;
+			sourceTree = "<group>";
+		};
+		40B99B9208D838D30B4300F2 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				AD84B188B34445F2B7D73572 /* App */,
+				E931E18346849A9BFE091A73 /* Models */,
+				8873608335820187CDFF10D1 /* Onboarding */,
+				8B48D61BE843D7016DCB1791 /* Sensing */,
+				8F04D1E84A1D19E4C918560C /* Services */,
+				8461924E16E84C897E40BA9B /* Shared */,
+				AF151F02466509FBCC3C8BE5 /* Social */,
+				1B1E26D6F984354DFE5F54C4 /* Store */,
+				F3D41B71C09BCE5380641BC0 /* Views */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		4C1C303F4EF456270DB6A589 /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				03681150D360033595A2C7FE /* CompanionScene.swift */,
+				73809E70322A3917BAA42289 /* Meadow.swift */,
+				B26557758843A9C36B373CC4 /* Theme.swift */,
+			);
+			path = Components;
+			sourceTree = "<group>";
+		};
+		8461924E16E84C897E40BA9B /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				2A515621D15B344EE6D24CB1 /* ColorHex.swift */,
+				B4D0230B75FAF7A643C72B1B /* Otter.swift */,
+				48CA72D6E9C84A4BE31C41D4 /* PostureActivityAttributes.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		8873608335820187CDFF10D1 /* Onboarding */ = {
+			isa = PBXGroup;
+			children = (
+				EC065B2A52EFDDC38C10B76D /* OnboardingAccessView.swift */,
+				7EF860791F08B183C693B878 /* OnboardingNudges.swift */,
+				D5EE7D646361924BBED8AD57 /* OnboardingView.swift */,
+			);
+			path = Onboarding;
+			sourceTree = "<group>";
+		};
+		8B48D61BE843D7016DCB1791 /* Sensing */ = {
+			isa = PBXGroup;
+			children = (
+				844A53CA34748D3EED439574 /* HeadphoneMotionSource.swift */,
+				2F0EA333767790FE527D216D /* MotionSample.swift */,
+				FFEA6F8AD9E06BFB9BBEBA62 /* MotionSource.swift */,
+				EBE3CF69FAEC711E2D6E2978 /* PostureEngine.swift */,
+				DF4C16D070FC2CDB0F7E4F4F /* SimulatedMotionSource.swift */,
+			);
+			path = Sensing;
+			sourceTree = "<group>";
+		};
+		8F04D1E84A1D19E4C918560C /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				710696BE65409CA4B0D5D616 /* AppLinks.swift */,
+				01704D92A3CD7AC6883D5730 /* Haptics.swift */,
+				50686530B4D583FC443F7BFF /* NotificationManager.swift */,
+				217636EE2FBBE219D911D242 /* PostureLiveActivity.swift */,
+				6D159ABF87CD7CC30DAF3BC1 /* SitwellAds.swift */,
+				0A3D915BC8225B557AEC428C /* SitwellShortcuts.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		9263B67C51AE0BDCA2D7808E /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				A03FCB1DCA5D772A8563CF37 /* Dongle-Bold.ttf */,
+				892EE7C84EC749B70C16A8C1 /* Dongle-Light.ttf */,
+				B2207393FE8BF750067C93F6 /* Dongle-Regular.ttf */,
+				9EE7EC9352CC2C2834C53370 /* OFL.txt */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
+		97377DE872D8D80E40051487 = {
+			isa = PBXGroup;
+			children = (
+				9EAB0A1A0364F34C80178308 /* Resources */,
+				40B99B9208D838D30B4300F2 /* Sources */,
+				2364367AF41BEA11C6349AD2 /* Tests */,
+				C1028C340FC56C4F55BF9FCC /* Widgets */,
+				B7D371485C3F6AB626B572BA /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		9EAB0A1A0364F34C80178308 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				43A977970D4E8A2E1107DE5E /* Assets.xcassets */,
+				D0EB0E681C5336B5C9E5D83D /* en.lproj */,
+				AB94863C564BCC8E446DC0D9 /* OtterHeads.xcassets */,
+				BE1884DA6162FDC9F41D8C2F /* OtterSprites.xcassets */,
+				FC47EFE9DDC9FF8415D32706 /* PrivacyInfo.xcprivacy */,
+				69C00EA27376C6B210F318DF /* SpeciesHeads.xcassets */,
+				64C72670C58BF1E49E99AB50 /* SpeciesSprites.xcassets */,
+				9263B67C51AE0BDCA2D7808E /* Fonts */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		AD84B188B34445F2B7D73572 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				8050AC13B10BC057BBC4BA45 /* RootView.swift */,
+				AEFC3B80DE4A6B42D7786703 /* SitwellApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		AF151F02466509FBCC3C8BE5 /* Social */ = {
+			isa = PBXGroup;
+			children = (
+				8764C4E404288341025D4253 /* FriendModels.swift */,
+				83CAE9D6DE2169135E73FD65 /* SocialBackend.swift */,
+				772946A0A1F1805AB61FCB1D /* SocialStore.swift */,
+			);
+			path = Social;
+			sourceTree = "<group>";
+		};
+		B7D371485C3F6AB626B572BA /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				65CA27050D849A22F305A706 /* Sitwell.app */,
+				DCCBE5658FD429BB3D1E5889 /* SitwellTests.xctest */,
+				16758304D489E032E6663340 /* SitwellWidgets.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C1028C340FC56C4F55BF9FCC /* Widgets */ = {
+			isa = PBXGroup;
+			children = (
+				B90D4EDCE8C336F0363657F1 /* Assets.xcassets */,
+				503590F6A50594C7945920B1 /* Info.plist */,
+				8B3B88E4E6C5EFDB71B76628 /* SitwellWidgets.swift */,
+			);
+			path = Widgets;
+			sourceTree = "<group>";
+		};
+		E931E18346849A9BFE091A73 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				57C45AA37BF68F67F000479F /* PostureSettings.swift */,
+				2939A1AE789756708B82F5A2 /* Progress */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		F3D41B71C09BCE5380641BC0 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				0A72EE943240B47A69625EC3 /* FriendsView.swift */,
+				8CFFFE0F5A80BB3D63623DDB /* HomeView.swift */,
+				364628C111B1F2E0416F41D9 /* InAppWebSheet.swift */,
+				E3D204E4039ABC485375EB63 /* PremiumAnalyticsView.swift */,
+				1FDDC0BAB799347A0971BCC8 /* SettingsView.swift */,
+				292EBF24FE59AE4135F94F2F /* StatsView.swift */,
+				4C1C303F4EF456270DB6A589 /* Components */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0F9878B374DBE52C6B7F9A69 /* Sitwell */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BDB7DADE6C98EB73715122A0 /* Build configuration list for PBXNativeTarget "Sitwell" */;
+			buildPhases = (
+				A76B478A109C8215F1EF05E2 /* Sources */,
+				3655D2929B327752CA7C895A /* Resources */,
+				D536A31D02C8728400BB349F /* Frameworks */,
+				A2F54893835299380F3A1404 /* Embed Foundation Extensions */,
+				6BB8F86197838C20136B3500 /* Validate bundled AdMob IDs */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B35C0328BC3B3A26787AD7C2 /* PBXTargetDependency */,
+			);
+			name = Sitwell;
+			packageProductDependencies = (
+				E5EA1DDAB89EE03F8F1F79BC /* GoogleMobileAds */,
+			);
+			productName = Sitwell;
+			productReference = 65CA27050D849A22F305A706 /* Sitwell.app */;
+			productType = "com.apple.product-type.application";
+		};
+		3DEFAB77E5E0AC31223F79EA /* SitwellTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BED9DB1841F1850884218FBA /* Build configuration list for PBXNativeTarget "SitwellTests" */;
+			buildPhases = (
+				6607748F5308C4A15B6C7A9A /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0277487A454B4CD4BA2035D7 /* PBXTargetDependency */,
+			);
+			name = SitwellTests;
+			packageProductDependencies = (
+			);
+			productName = SitwellTests;
+			productReference = DCCBE5658FD429BB3D1E5889 /* SitwellTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		E85C870431E96D5035326D8F /* SitwellWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F38C2EE512E38D39724369E5 /* Build configuration list for PBXNativeTarget "SitwellWidgets" */;
+			buildPhases = (
+				9E2BA6384EC697F759D95BF8 /* Sources */,
+				3AB61CD028BEAB2A04AE4142 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SitwellWidgets;
+			packageProductDependencies = (
+			);
+			productName = SitwellWidgets;
+			productReference = 16758304D489E032E6663340 /* SitwellWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		8B2D53624226DA21D6559E72 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					0F9878B374DBE52C6B7F9A69 = {
+						DevelopmentTeam = H22793ZXM6;
+						ProvisioningStyle = Automatic;
+					};
+					3DEFAB77E5E0AC31223F79EA = {
+						DevelopmentTeam = H22793ZXM6;
+						ProvisioningStyle = Automatic;
+					};
+					E85C870431E96D5035326D8F = {
+						DevelopmentTeam = H22793ZXM6;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 59AD8197892732BD4A8D866E /* Build configuration list for PBXProject "Sitwell" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 97377DE872D8D80E40051487;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				992682576F5D55B07EB7DEA7 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = B7D371485C3F6AB626B572BA /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0F9878B374DBE52C6B7F9A69 /* Sitwell */,
+				3DEFAB77E5E0AC31223F79EA /* SitwellTests */,
+				E85C870431E96D5035326D8F /* SitwellWidgets */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		3655D2929B327752CA7C895A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6A76F14CB4BF7656B87F5063 /* Assets.xcassets in Resources */,
+				4128681D6A54AC8BE17FBC47 /* Dongle-Bold.ttf in Resources */,
+				B36A4DEA92BA6DD41C6EB03B /* Dongle-Light.ttf in Resources */,
+				6FC4663BE5AF9E64A29A505D /* Dongle-Regular.ttf in Resources */,
+				41C029406812F943C375ABFD /* OFL.txt in Resources */,
+				BAC1B20A54016D1EA441778C /* OtterHeads.xcassets in Resources */,
+				6F4ACF4F639EE8569D1CD358 /* OtterSprites.xcassets in Resources */,
+				E03F74E9E07BB333672E51BE /* PrivacyInfo.xcprivacy in Resources */,
+				8802DB508F6A52355DAD6A71 /* SpeciesHeads.xcassets in Resources */,
+				549B6577996E55A533EAE5CF /* SpeciesSprites.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3AB61CD028BEAB2A04AE4142 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7B430CF4D02F9B3A3191E90A /* Assets.xcassets in Resources */,
+				2245A8FC2F7954F7B6EC745D /* OtterHeads.xcassets in Resources */,
+				EEA1ECCDEDC45A74070C7E00 /* SpeciesHeads.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		6BB8F86197838C20136B3500 /* Validate bundled AdMob IDs */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Validate bundled AdMob IDs";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\ncase \"$CONFIGURATION\" in\n  Release) publisher=ca-app-pub-8979885676302901 ;;\n  Debug) publisher=ca-app-pub-3940256099942544 ;;\n  *) echo \"error: Unknown AdMob configuration\" >&2; exit 1 ;;\nesac\ncheck_id() {\n  value=$(/usr/bin/plutil -extract \"$1\" raw -expect string \"$SCRIPT_INPUT_FILE_0\")\n  if [ \"$value\" != \"$publisher$2$3\" ]; then\n    echo \"error: Incorrect $1 in the $CONFIGURATION app bundle.\" >&2\n    exit 1\n  fi\n}\nif [ \"$CONFIGURATION\" = Release ]; then\n  check_id GADApplicationIdentifier '~' 3977169687\n  check_id SitwellBannerAdUnitID '/' 2222389833\n  check_id SitwellRewardedAdUnitID '/' 2061452781\nelse\n  check_id GADApplicationIdentifier '~' 1458002511\n  check_id SitwellBannerAdUnitID '/' 2934735716\n  check_id SitwellRewardedAdUnitID '/' 1712485313\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6607748F5308C4A15B6C7A9A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A728DE9BD07965DE09462304 /* CompanionTests.swift in Sources */,
+				4B8726E3424B15FDB9A1E563 /* GameStateTests.swift in Sources */,
+				47826F5407ED7E750AD1DE0F /* NotificationCopyTests.swift in Sources */,
+				7114D63F0701924BF6CF335C /* PostureEngineTests.swift in Sources */,
+				7DBFFEE0B35085C6D62BAEC1 /* PostureStatsTests.swift in Sources */,
+				E1C39F81DB3BCBF48C35864E /* ProgressModelTests.swift in Sources */,
+				772233B045A8255FEE02D998 /* SocialSafetyTests.swift in Sources */,
+				E5B0CEF997FAED07CD1743B1 /* SpriteAssetTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9E2BA6384EC697F759D95BF8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				27307C50554921D5C3AF310D /* ColorHex.swift in Sources */,
+				30CDAD2ACEDDE6D32A8E9897 /* Otter.swift in Sources */,
+				D43CDBA24C45D2D78EB3F90E /* PostureActivityAttributes.swift in Sources */,
+				E99AAC431E066CEEA0187225 /* SitwellWidgets.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A76B478A109C8215F1EF05E2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				74A09A868703C25DDCBB1C8C /* AppLinks.swift in Sources */,
+				A1E422B85AD451AA30FB2D38 /* AppStore.swift in Sources */,
+				E934DD92CA86E933B233C29D /* ColorHex.swift in Sources */,
+				6D445BE4D7F939229A7A18B6 /* CompanionScene.swift in Sources */,
+				6DC3E94C0394A17BF7D42AE1 /* DayRecord.swift in Sources */,
+				EC59327AA7C6A4B5EC878FAC /* FriendModels.swift in Sources */,
+				A8D5D8DC3549B291D1B3AF1D /* FriendsView.swift in Sources */,
+				481FD2FE630CBB4EAD2D5281 /* GameState.swift in Sources */,
+				9C1D2F8BC1468B0ECB1465E3 /* Haptics.swift in Sources */,
+				1D7FCCC5AE85ED759D9933E1 /* HeadphoneMotionSource.swift in Sources */,
+				962D8FFD68DF0FFC7F30146D /* HomeView.swift in Sources */,
+				0E764EE743128DA73B885D8E /* InAppWebSheet.swift in Sources */,
+				29F128EB37405989E5E43A2A /* Meadow.swift in Sources */,
+				FB27FB0FB3456422B3D346EC /* MotionSample.swift in Sources */,
+				79F03E81A679C860200A359E /* MotionSource.swift in Sources */,
+				529BA91C65AC729219F6A83E /* NotificationManager.swift in Sources */,
+				1027A4AF112B11EA116AE501 /* OnboardingAccessView.swift in Sources */,
+				5FB832A022B9AF5E616E5F9C /* OnboardingNudges.swift in Sources */,
+				F21B487047587BE42E3D728B /* OnboardingView.swift in Sources */,
+				5429A7B5FCE3A4A84246686A /* Otter.swift in Sources */,
+				651C334F4A41DB100DFBDE7B /* PostureActivityAttributes.swift in Sources */,
+				08DB75880018796F1434CC49 /* PostureEngine.swift in Sources */,
+				9A47B833D473092D4F697AB5 /* PostureLiveActivity.swift in Sources */,
+				DCCD64E5173A3AD8D5FD5A49 /* PostureSettings.swift in Sources */,
+				A036B4532AD61A672003EB3A /* PostureStats.swift in Sources */,
+				756FCC9291394864433F938A /* PremiumAnalyticsView.swift in Sources */,
+				2C21476B0699796D73134237 /* PremiumStore.swift in Sources */,
+				0B2A2FAE1FEE3C0E560415DA /* RootView.swift in Sources */,
+				4F887200DE51EE275BC1E857 /* SettingsView.swift in Sources */,
+				E02D61543EA5ACCD2FF7242A /* SimulatedMotionSource.swift in Sources */,
+				F0BCA60FFA273BD083A4C057 /* SitwellAds.swift in Sources */,
+				777F41FB076B4DD77E551E28 /* SitwellApp.swift in Sources */,
+				11629AB9750D666923CF9E05 /* SitwellShortcuts.swift in Sources */,
+				F33E6E0F17F8B28FCFA3C298 /* SocialBackend.swift in Sources */,
+				115DBB09F8052713022B0F1E /* SocialStore.swift in Sources */,
+				242D9E55495A0D40B72E5EA5 /* StatsView.swift in Sources */,
+				10F0A02AD90D3E2516153F16 /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0277487A454B4CD4BA2035D7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0F9878B374DBE52C6B7F9A69 /* Sitwell */;
+			targetProxy = C2CCEBA627DF35F8B57D765B /* PBXContainerItemProxy */;
+		};
+		B35C0328BC3B3A26787AD7C2 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E85C870431E96D5035326D8F /* SitwellWidgets */;
+			targetProxy = 968B31FA9745445AE24B7ECF /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		3EB2A5BEDE8533E68D3885D1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = ee.diem.sitwell.Tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Sitwell.app/Sitwell";
+			};
+			name = Debug;
+		};
+		B6E1168B8B6F2FEA9B26B753 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = ee.diem.sitwell.Tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Sitwell.app/Sitwell";
+			};
+			name = Release;
+		};
+		C3443781DED40454C73A61B5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Resources/Sitwell.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Resources/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = ee.diem.sitwell;
+				SDKROOT = iphoneos;
+				SITWELL_ADMOB_APP_ID = "ca-app-pub-8979885676302901~3977169687";
+				SITWELL_BANNER_AD_UNIT_ID = "ca-app-pub-8979885676302901/2222389833";
+				SITWELL_REWARDED_AD_UNIT_ID = "ca-app-pub-8979885676302901/2061452781";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		E4F4F99F2FF6F0F79D9A8254 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 41;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = H22793ZXM6;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.6;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		EB71AA9B12488C1BB9A08DAC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = Widgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = ee.diem.sitwell.Widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F17A1A484AABE489EEFD853C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 41;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = H22793ZXM6;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.6;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		F5CC44247B6FF4C3A15F8095 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = Widgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = ee.diem.sitwell.Widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		FFE8DC76EAE5350AD967F116 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Resources/Sitwell.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Resources/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = ee.diem.sitwell;
+				SDKROOT = iphoneos;
+				SITWELL_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				SITWELL_BANNER_AD_UNIT_ID = "ca-app-pub-3940256099942544/2934735716";
+				SITWELL_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/1712485313";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		59AD8197892732BD4A8D866E /* Build configuration list for PBXProject "Sitwell" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E4F4F99F2FF6F0F79D9A8254 /* Debug */,
+				F17A1A484AABE489EEFD853C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BDB7DADE6C98EB73715122A0 /* Build configuration list for PBXNativeTarget "Sitwell" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FFE8DC76EAE5350AD967F116 /* Debug */,
+				C3443781DED40454C73A61B5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BED9DB1841F1850884218FBA /* Build configuration list for PBXNativeTarget "SitwellTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3EB2A5BEDE8533E68D3885D1 /* Debug */,
+				B6E1168B8B6F2FEA9B26B753 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F38C2EE512E38D39724369E5 /* Build configuration list for PBXNativeTarget "SitwellWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EB71AA9B12488C1BB9A08DAC /* Debug */,
+				F5CC44247B6FF4C3A15F8095 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		992682576F5D55B07EB7DEA7 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads.git";
+			requirement = {
+				kind = exactVersion;
+				version = 12.14.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E5EA1DDAB89EE03F8F1F79BC /* GoogleMobileAds */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 992682576F5D55B07EB7DEA7 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */;
+			productName = GoogleMobileAds;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 8B2D53624226DA21D6559E72 /* Project object */;
+}
