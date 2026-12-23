@@ -7,13 +7,18 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.0.2"
-    CURRENT_PROJECT_VERSION: "29"
+    MARKETING_VERSION: "1.0.5"
+    CURRENT_PROJECT_VERSION: "39"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: "H22793ZXM6"
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: "Apple Development"
     GENERATE_INFOPLIST_FILE: NO
+
+packages:
+  GoogleMobileAds:
+    url: https://github.com/googleads/swift-package-manager-google-mobile-ads.git
+    exactVersion: 12.14.0
 
 targets:
   Sitwell:
@@ -28,6 +33,9 @@ targets:
       - path: Resources/SpeciesSprites.xcassets
       - path: Resources/SpeciesHeads.xcassets
       - path: Resources/en.lproj
+      - path: Resources/Fonts
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
     # NOTE: this `properties:` block is the SINGLE SOURCE OF TRUTH for Info.plist —
     # XcodeGen rewrites Resources/Info.plist from it on every `xcodegen generate`,
     # so a key added by hand to the plist alone will silently vanish. Add keys HERE.
@@ -40,12 +48,19 @@ targets:
         CFBundleIconName: AppIcon
         CFBundleDevelopmentRegion: en
         UILaunchScreen: {}
+        UIAppFonts:
+          - Dongle-Light.ttf
+          - Dongle-Regular.ttf
+          - Dongle-Bold.ttf
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        NSMotionUsageDescription: "Sitwell reads your AirPods' head motion to notice slouching, so your otter can sit up with you. Motion data never leaves your iPhone."
+        NSMotionUsageDescription: "Sitwell uses head motion from your headphones to detect slouching and remind you to sit up. Motion data stays on your iPhone."
         UIBackgroundModes:
           - remote-notification
         NSSupportsLiveActivities: true
+        GADApplicationIdentifier: "$(SITWELL_ADMOB_APP_ID)"
+        SitwellBannerAdUnitID: "$(SITWELL_BANNER_AD_UNIT_ID)"
+        SitwellRewardedAdUnitID: "$(SITWELL_REWARDED_AD_UNIT_ID)"
         # Invite links: sitwell://join/<CODE>
         CFBundleURLTypes:
           - CFBundleURLName: ee.diem.sitwell.invite
@@ -67,7 +82,46 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        Debug:
+          SITWELL_ADMOB_APP_ID: "ca-app-pub-3940256099942544~1458002511"
+          SITWELL_BANNER_AD_UNIT_ID: "ca-app-pub-3940256099942544/2934735716"
+          SITWELL_REWARDED_AD_UNIT_ID: "ca-app-pub-3940256099942544/1712485313"
+        Release:
+          SITWELL_ADMOB_APP_ID: "ca-app-pub-8979885676302901~3977169687"
+          SITWELL_BANNER_AD_UNIT_ID: "ca-app-pub-8979885676302901/2222389833"
+          SITWELL_REWARDED_AD_UNIT_ID: "ca-app-pub-8979885676302901/2061452781"
+    postBuildScripts:
+      - name: Validate bundled AdMob IDs
+        inputFiles:
+          - "$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          case "$CONFIGURATION" in
+            Release) publisher=ca-app-pub-8979885676302901 ;;
+            Debug) publisher=ca-app-pub-3940256099942544 ;;
+            *) echo "error: Unknown AdMob configuration" >&2; exit 1 ;;
+          esac
+          check_id() {
+            value=$(/usr/bin/plutil -extract "$1" raw -expect string "$SCRIPT_INPUT_FILE_0")
+            if [ "$value" != "$publisher$2$3" ]; then
+              echo "error: Incorrect $1 in the $CONFIGURATION app bundle." >&2
+              exit 1
+            fi
+          }
+          if [ "$CONFIGURATION" = Release ]; then
+            check_id GADApplicationIdentifier '~' 3977169687
+            check_id SitwellBannerAdUnitID '/' 2222389833
+            check_id SitwellRewardedAdUnitID '/' 2061452781
+          else
+            check_id GADApplicationIdentifier '~' 1458002511
+            check_id SitwellBannerAdUnitID '/' 2934735716
+            check_id SitwellRewardedAdUnitID '/' 1712485313
+          fi
     dependencies:
+      - package: GoogleMobileAds
+        product: GoogleMobileAds
       - target: SitwellWidgets
         embed: true
 

@@ -12,6 +12,7 @@ struct SitwellApp: App {
             RootView()
                 .environmentObject(store)
                 .environmentObject(store.social)
+                .environmentObject(store.premium)
                 .onAppear { store.onAppActive() }
                 // sitwell://join/CODE — confirm, then join (see RootView).
                 .onOpenURL { store.social.handle(url: $0) }

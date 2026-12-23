@@ -5,10 +5,11 @@ import AVKit
 /// Today: your turtle mirrors your posture live, followed by one compact dashboard.
 struct HomeView: View {
     @EnvironmentObject var store: AppStore
+    @EnvironmentObject private var premium: PremiumStore
+    @Environment(\.companionTint) private var companionTint
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showConnectHeadphones = false
     @State private var recalibrating = false
-    @State private var selectedInsightPage = 0
     @State private var showTurtleNamePrompt = false
     @State private var turtleNameDraft = ""
 
@@ -16,34 +17,21 @@ struct HomeView: View {
         NavigationStack {
             ZStack {
                 AppBackground()
-                GeometryReader { proxy in
-                    Group {
-                        // Standard Dynamic Type is a one-screen dashboard on every phone.
-                        // Accessibility text can scroll rather than shrinking controls.
-                        if dynamicTypeSize.isAccessibilitySize {
-                            ScrollView {
-                                dashboardLayout(heroMinimumHeight: compactHeroHeight(for: proxy.size.height),
-                                                fillsAvailableHeight: false)
-                            }
-                                .scrollIndicators(.hidden)
-                        } else {
-                            dashboardLayout(heroMinimumHeight: compactHeroHeight(for: proxy.size.height),
-                                            fillsAvailableHeight: true)
-                        }
+                VStack(spacing: 0) {
+                    if premium.allowsAds {
+                        TodayAdBanner()
                     }
-                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                    GeometryReader { proxy in
+                        ScrollView {
+                            dashboardLayout(heroMinimumHeight: compactHeroHeight(for: proxy.size.height))
+                                .frame(minHeight: proxy.size.height, alignment: .top)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollIndicators(.hidden)
+                    }
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .onAppear { queueTurtleNamePromptIfNeeded() }
-            .onChange(of: store.game.activeTurtleName) { _, name in
-                if name.isEmpty {
-                    queueTurtleNamePromptIfNeeded()
-                } else {
-                    turtleNameDraft = name
-                    showTurtleNamePrompt = false
-                }
-            }
             .alert(motionAlertTitle, isPresented: $showConnectHeadphones) {
                 if store.motionBlockedReason == .permissionDenied {
                     Button("Open Settings") {
@@ -65,77 +53,41 @@ struct HomeView: View {
             .sheet(isPresented: $showTurtleNamePrompt) {
                 TurtleNamePrompt(
                     avatar: store.look.avatar,
-                    initialName: turtleNameDraft,
-                    allowsDismissal: !store.game.activeTurtleName.isEmpty
+                    initialName: turtleNameDraft
                 ) { name in
-                    store.nameNextTurtle(name)
-                    showTurtleNamePrompt = false
+                    store.renameCompanion(name)
                 }
-                .interactiveDismissDisabled(store.game.activeTurtleName.isEmpty)
-                .presentationDetents([.height(340)])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
             }
-            .overlay(alignment: .top) {
-                if let celebration = store.turtleCareCelebration {
-                    TurtleCareCelebrationBanner(message: celebration.message) {
-                        store.selectedTab = 1
-                        store.turtleCareCelebration = nil
-                    } dismiss: {
-                        store.turtleCareCelebration = nil
-                    }
-                    .padding(.horizontal, Theme.screenPadding)
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .task(id: celebration.id) {
-                        try? await Task.sleep(for: .seconds(5))
-                        if store.turtleCareCelebration?.id == celebration.id {
-                            store.turtleCareCelebration = nil
-                        }
-                    }
-                }
-            }
-            .animation(.easeOut(duration: 0.18), value: store.turtleCareCelebration)
         }
     }
 
-    /// Reserve enough vertical room for live posture, goal, and the daily insight card.
+    /// Reserve enough vertical room for live posture and the daily goal.
     /// The turtle remains visually large because its canvas fills the card width.
     private func compactHeroHeight(for screenHeight: CGFloat) -> CGFloat {
-        let embeddedHeaderAllowance: CGFloat = 22
-        if screenHeight < 700 {
-            return min(254, max(190, screenHeight * 0.30) + embeddedHeaderAllowance)
-        }
-        return min(298, max(224, screenHeight * 0.30) + embeddedHeaderAllowance)
+        let needsAlerts = (store.settings.alertBanner || store.settings.sessionNotices)
+            && store.notificationsAuthorized != true
+        let controls: CGFloat = needsAlerts ? 290 : 237
+        return max(dynamicTypeSize.isAccessibilitySize ? 232 : 174, screenHeight - controls)
     }
 
-    private func dashboardLayout(heroMinimumHeight: CGFloat,
-                                 fillsAvailableHeight: Bool) -> some View {
-        // Keep the small rhythm around the insight card consistent with the gap above it.
-        // On regular text sizes, the remaining height belongs to the companion instead of
-        // becoming a visibly larger gap above the tab bar.
-        let sectionGap: CGFloat = 12
-
-        return VStack(spacing: 10) {
-            hero(minimumHeight: heroMinimumHeight, expandsToFill: fillsAvailableHeight)
-                .layoutPriority(1)
+    private func dashboardLayout(heroMinimumHeight: CGFloat) -> some View {
+        VStack(spacing: 10) {
+            hero(minimumHeight: heroMinimumHeight)
             if (store.settings.alertBanner || store.settings.sessionNotices),
                store.notificationsAuthorized != true {
                 alertsCard
             }
             dashboardCard
-            todayInsightCard
-                .padding(.top, 2)
         }
         .padding(.horizontal, Theme.screenPadding)
         .padding(.top, 6)
-        .padding(.bottom, sectionGap)
-        .frame(maxWidth: .infinity,
-               maxHeight: fillsAvailableHeight ? .infinity : nil,
-               alignment: .top)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
     }
 
-    /// Your turtle, mirroring you.
-    private func hero(minimumHeight: CGFloat, expandsToFill: Bool) -> some View {
+    private func hero(minimumHeight: CGFloat) -> some View {
         CompanionScene(look: store.look, pose: store.otterPose,
                        recoveryStretchStart: store.recoveryStretchStart,
                        recoveryStartProgress: store.recoveryStartProgress,
@@ -143,16 +95,16 @@ struct HomeView: View {
                        connectionSleepStart: store.connectionSleepStart,
                        walking: store.companionIsWalking,
                        speaking: false,
-                       characterVerticalOffset: -16,
-                       fillsContainer: true)
+                       characterVerticalOffset: 0,
+                       characterWidthFraction: 0.87,
+                       fillsContainer: true,
+                       backgroundColor: companionTint.opacity(0.08))
             .equatable()
             // Let the companion be the visual focus. The height is calculated from
             // the available screen so normal iPhones feel full without pushing the
             // live controls below the fold; short/accessibility layouts can scroll.
             .frame(maxWidth: .infinity)
-            .frame(minHeight: minimumHeight,
-                   maxHeight: expandsToFill ? .infinity : minimumHeight)
-            .background(Theme.paper)
+            .frame(height: minimumHeight)
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -162,42 +114,34 @@ struct HomeView: View {
                     // produced ghosted text in a screen recording.
                     .animation(.easeInOut(duration: 0.15), value: isSlouchingNow)
             )
-            .overlay(alignment: .top) {
+            .overlay(alignment: .topLeading) {
                 StatusPill(text: heroStatus, color: statusColor)
-                    .padding(.top, 12)
+                    .padding(10)
             }
-            .overlay(alignment: .bottom) {
-                if !store.game.activeTurtleName.isEmpty {
-                    Button {
-                        turtleNameDraft = store.game.activeTurtleName
-                        showTurtleNamePrompt = true
-                    } label: {
-                        StatusPill(text: store.game.activeTurtleName, color: Theme.green)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Rename \(store.game.activeTurtleName)")
-                    .padding(.bottom, 11)
+            .overlay(alignment: .bottomTrailing) {
+                Button {
+                    turtleNameDraft = store.game.companionName
+                    showTurtleNamePrompt = true
+                } label: {
+                    Text(store.game.companionName)
+                        .font(Theme.rounded(.caption, .bold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1).truncationMode(.tail)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Theme.card.opacity(0.94), in: Capsule())
+                        .frame(maxWidth: 99, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(SitwellPress())
+                .accessibilityLabel("Rename \(store.game.companionName)")
+                .padding(.trailing, 10)
             }
             .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .onTapGesture { openUprightSetup() }
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .contain)
             .accessibilityLabel("Your \(store.look.species.rawValue). \(heroStatus). Set upright posture.")
             .accessibilityHint("Double tap to save your upright posture baseline.")
             .accessibilityAddTraits(.isButton)
-    }
-
-    private func queueTurtleNamePromptIfNeeded() {
-        guard store.game.activeTurtleName.isEmpty else { return }
-        Task { @MainActor in
-            // Let the completion moment read as a completion moment before asking for the
-            // next resident. On a later cold launch, this is only a tiny presentation delay.
-            let delay: TimeInterval = store.turtleCareCelebration == nil ? 0.2 : 4.8
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled, store.game.activeTurtleName.isEmpty else { return }
-            turtleNameDraft = store.displayName.isEmpty ? "Moss" : store.displayName
-            showTurtleNamePrompt = true
-        }
     }
 
     private var heroStatus: String {
@@ -272,9 +216,9 @@ struct HomeView: View {
                             .font(.system(size: 15, weight: .heavy))
                             .foregroundStyle(Theme.card)
                             .frame(width: Theme.controlSize, height: Theme.controlSize)
-                            .background(tracking ? Theme.subText : Theme.accent, in: Circle())
+                            .background(tracking ? Theme.subText : companionTint, in: Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SitwellPress())
                     .accessibilityLabel(tracking ? "Pause tracking" : "Start tracking")
                 } else {
                     connectHeadphonesButton
@@ -288,291 +232,55 @@ struct HomeView: View {
                     .animation(.easeInOut(duration: 0.15), value: liveAreaColor)
             )
 
-            Divider().padding(.horizontal, 2)
-
-            VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    postureStat(CalendarView.duration(goodSeconds), "Good", Theme.green, "checkmark.circle.fill")
-                    postureStat(CalendarView.duration(slouchSeconds), "Slouch", Theme.warn, "exclamationmark.circle.fill")
-                    percentageSummary("\(goodPercent)%", trackedSeconds > 0)
-                }
-                .frame(height: 68)
-
-                Divider().padding(.horizontal, 2)
-
-                Button { store.selectedTab = 1 } label: {
-                    turtleTimeProgress(goodSeconds: goodSeconds)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens your Companion Garden")
+            let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
+            layout {
+                postureStat(CalendarView.duration(goodSeconds), "Upright", Theme.leafInk)
+                postureStat(CalendarView.duration(slouchSeconds), "Leaning", Theme.warnEdge)
+                postureStat(trackedSeconds > 0 ? "\(goodPercent)%" : "–", "Upright %", Theme.ink)
             }
+            .padding(.vertical, 3)
+            Divider()
+            dailyGoal(today ?? DayRecord())
         }
         .cardStyle(14)
     }
 
-    /// The one daily target: one measured upright hour graduates one named turtle.
-    private func turtleTimeProgress(goodSeconds: TimeInterval) -> some View {
-        let target = GameState.secondsPerTurtleCarePledge
-        let progress = min(1, max(0, goodSeconds / target))
-        let complete = store.game.hasTurtleCarePledge(for: DayKey.key(for: Date()))
-        let elapsed = max(0, Int(goodSeconds.rounded(.down)))
-        let activeName = store.game.activeTurtleName
-        let name = activeName.isEmpty ? "Name your companion" : activeName
-        let time = complete ? "1h / 1h" : "\(elapsed / 60)m \(elapsed % 60)s / 1h"
-
+    private func dailyGoal(_ record: DayRecord) -> some View {
+        let minutes = Int(min(DayRecord.dailyGoalMinutes, max(0, record.good / 60)))
+        let reached = record.metDailyGoal
         return VStack(spacing: 7) {
             HStack {
-                Text("1 HOUR = 1 TURTLE")
-                    .font(Theme.rounded(.caption, .heavy))
-                    .foregroundStyle(Theme.green)
+                Label(reached ? "Daily goal reached" : "Upright goal", systemImage: reached ? "checkmark.circle.fill" : "target")
+                    .font(Theme.rounded(.subheadline, .bold))
+                    .foregroundStyle(Theme.ink)
                 Spacer(minLength: 8)
-                Text(name)
-                    .font(Theme.rounded(.caption, .bold))
-                    .foregroundStyle(activeName.isEmpty ? Theme.warn : Theme.ink)
-                    .lineLimit(1)
-                Text("·")
-                    .foregroundStyle(Theme.subText)
-                Text(time)
-                    .font(Theme.rounded(.caption2, .medium))
+                Text("\(minutes) / 60 min")
+                    .font(Theme.rounded(.subheadline, .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(complete ? Theme.green : Theme.subText)
+                    .foregroundStyle(Theme.ink)
             }
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.ink.opacity(0.08))
-                    Capsule().fill(Theme.green)
-                        .frame(width: proxy.size.width * progress)
-                }
-            }
-            .frame(height: 7)
-            .animation(.easeOut(duration: 0.15), value: progress)
+            ProgressView(value: record.dailyGoalProgress)
+                .tint(companionTint)
+                .accessibilityHidden(true)
         }
         .padding(.vertical, 3)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(complete
-                            ? "One hour complete. One companion graduated today."
-                            : "\(name). \(elapsed / 60) minutes \(elapsed % 60) seconds of one hour tracked.")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Daily upright goal")
+        .accessibilityValue(reached ? "One hour reached" : "\(minutes) of 60 minutes")
     }
 
-    private func postureStat(_ value: String, _ label: String, _ tint: Color, _ icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(tint)
-                Text(label)
-                    .font(Theme.rounded(.caption2, .medium))
-                    .foregroundStyle(Theme.subText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
+    private func postureStat(_ value: String, _ label: String, _ tint: Color) -> some View {
+        VStack(spacing: 3) {
             Text(value)
-                .font(Theme.display(.headline))
-                .foregroundStyle(Theme.ink)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
-                .stroke(tint.opacity(0.28), lineWidth: 1)
-        )
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label), \(value)")
-    }
-
-    private func percentageSummary(_ value: String, _ hasData: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Upright")
-                .font(Theme.rounded(.caption2, .medium))
-                .foregroundStyle(Theme.subText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.72)
-            Text(value)
-                .font(Theme.display(.headline))
-                .foregroundStyle(hasData ? Theme.green : Theme.ink)
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 7)
-        .background(Theme.ink.opacity(0.045), in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
-                .stroke(Theme.hairline, lineWidth: 1)
-        )
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Upright, \(value) today")
-    }
-
-    /// A compact, swipeable summary of today's own posture data. This is deliberately
-    /// available to everyone; Premium adds saved head-motion sessions and deeper trends.
-    private var todayInsightCard: some View {
-        let days = PostureStats.lastDays(1, calendar: .current)
-        let stats = PostureStats.advancedSummary(for: days, in: store.dailyLog)
-        let hasTiming = stats.averageTimeBeforeSlouch > 0
-        let resetValue = hasTiming
-            ? "\(minuteCount(max(60, stats.averageTimeBeforeSlouch - 180))) min" : "—"
-        let slouchStartValue = hasTiming
-            ? "\(minuteCount(stats.averageTimeBeforeSlouch)) min" : "—"
-        let slouchDurationValue = stats.averageSlouchRun > 0
-            ? compactInsightDuration(stats.averageSlouchRun)
-            : "—"
-        let slouchesPerHourValue = stats.trackedSeconds > 0
-            ? String(format: "%.1f×", stats.slouchesPerHour)
-            : "—"
-        let recoveryValue = !stats.nudgeRecoverySeconds.isEmpty
-            ? compactInsightDuration(stats.averageRecoverySeconds)
-            : "—"
-        let hasResolvedRecovery = stats.selfCorrections + stats.nudgeRecoverySeconds.count > 0
-        let selfCorrectionValue = hasResolvedRecovery
-            ? "\(Int((stats.selfCorrectionRate * 100).rounded()))%"
-            : "—"
-
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 8) {
-                Text("Today's insight")
-                    .font(Theme.rounded(.headline, .bold))
-                    .foregroundStyle(Theme.ink)
-                Spacer(minLength: 4)
-                NavigationLink {
-                    PremiumAnalyticsView()
-                        .environmentObject(store)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("DETAILS")
-                            .font(Theme.rounded(.caption2, .heavy))
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.bold))
-                    }
-                    .foregroundStyle(Theme.accent)
-                    .padding(.vertical, 5)
-                    .padding(.leading, 7)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens detailed posture analytics.")
-            }
-
-            TabView(selection: $selectedInsightPage) {
-                insightPage(
-                    title: "Reset timing",
-                    firstLabel: "Reset around",
-                    firstValue: resetValue,
-                    firstTint: Theme.coin,
-                    secondLabel: "Slouch starts",
-                    secondValue: slouchStartValue,
-                    secondTint: Theme.warn,
-                    summary: "Reset just before your usual dip."
-                )
-                .tag(0)
-
-                insightPage(
-                    title: "Slouch pattern",
-                    firstLabel: "Typical slouch",
-                    firstValue: slouchDurationValue,
-                    firstTint: Theme.warn,
-                    secondLabel: "Per hour",
-                    secondValue: slouchesPerHourValue,
-                    secondTint: Theme.warn,
-                    summary: "See how often and how long you slouch."
-                )
-                .tag(1)
-
-                insightPage(
-                    title: "Recovery",
-                    firstLabel: "Back upright",
-                    firstValue: recoveryValue,
-                    firstTint: Theme.green,
-                    secondLabel: "Self-corrected",
-                    secondValue: selfCorrectionValue,
-                    secondTint: Theme.friend,
-                    summary: "See how quickly you sit tall again."
-                )
-                .tag(2)
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: 92)
-
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { page in
-                    Capsule(style: .continuous)
-                        .fill(page == selectedInsightPage ? Theme.coin : Theme.hairline)
-                        .frame(width: page == selectedInsightPage ? 13 : 5, height: 5)
-                        .animation(.easeOut(duration: 0.2), value: selectedInsightPage)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .accessibilityHidden(true)
-        }
-        .cardStyle(12)
-    }
-
-    private func minuteCount(_ seconds: Double) -> Int {
-        max(1, Int((seconds / 60).rounded()))
-    }
-
-    private func compactInsightDuration(_ seconds: Double) -> String {
-        if seconds < 60 { return "\(max(1, Int(seconds.rounded()))) sec" }
-        return "\(max(1, Int((seconds / 60).rounded()))) min"
-    }
-
-    private func insightPage(title: String,
-                             firstLabel: String, firstValue: String,
-                             firstTint: Color,
-                             secondLabel: String, secondValue: String,
-                             secondTint: Color,
-                             summary: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(Theme.rounded(.subheadline, .bold))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-            HStack(spacing: 4) {
-                compactInsightMetric(firstLabel, value: firstValue, tint: firstTint)
-                compactInsightMetric(secondLabel, value: secondValue, tint: secondTint)
-            }
-            Rectangle()
-                .fill(Theme.hairline)
-                .frame(height: 1)
-                .padding(.top, 4)
-            Text(summary)
-                .font(Theme.rounded(.caption2, .medium))
-                .foregroundStyle(Theme.subText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func compactInsightMetric(_ label: String, value: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+                .font(Theme.display(.title3)).monospacedDigit()
+                .foregroundStyle(tint)
+                .minimumScaleFactor(0.68).lineLimit(1)
             Text(label)
-                .font(Theme.rounded(.caption2, .medium))
+                .font(Theme.rounded(.caption, .semibold))
                 .foregroundStyle(Theme.subText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            mosaicInsightValue(value)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
-                .stroke(tint.opacity(0.12), lineWidth: 1)
-        )
-    }
-
-    private func mosaicInsightValue(_ value: String) -> some View {
-        Text(value)
-            .font(Theme.rounded(.subheadline, .heavy))
-            .foregroundStyle(Theme.ink)
-            .lineLimit(1)
-            .accessibilityLabel(value)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private var liveSymbol: String {
@@ -603,7 +311,12 @@ struct HomeView: View {
     /// Compact action beside Paused. The route picker opens Apple's chooser directly.
     @ViewBuilder
     private var connectHeadphonesButton: some View {
-        if store.motionBlockedReason == .permissionDenied {
+        if store.motionAccessDeferred {
+            Button("Allow") { store.requestDeferredMotionAccess() }
+                .font(Theme.rounded(.subheadline, .bold))
+                .frame(minWidth: Theme.controlSize, minHeight: Theme.controlSize)
+                .accessibilityLabel("Allow Motion access")
+        } else if store.motionBlockedReason == .permissionDenied {
             Button {
                 if let url = URL(string: UIApplication.openSettingsURLString) {
                     UIApplication.shared.open(url)
@@ -617,7 +330,7 @@ struct HomeView: View {
                     .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
                         .stroke(Theme.accent.opacity(0.28), lineWidth: 1))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SitwellPress())
             .accessibilityLabel("Open Motion settings")
         } else {
             ZStack {
@@ -671,6 +384,7 @@ struct HomeView: View {
     }
 
     private var liveHint: String {
+        if store.motionAccessDeferred { return "Allow motion to start tracking" }
         guard store.motionAvailable else {
             switch store.motionBlockedReason {
             case .permissionDenied:
@@ -766,7 +480,7 @@ private struct CompanionSpeechLabelShape: Shape {
 
 /// The closest iOS allows to “bring AirPods here”: present the system audio-route
 /// chooser. The app cannot forcibly disconnect AirPods from a Mac or another iPhone.
-private struct AirPodsRoutePicker: UIViewRepresentable {
+struct AirPodsRoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         view.prioritizesVideoDevices = false
@@ -891,19 +605,15 @@ private struct RecalibrateSheet: View {
 }
 
 
-private struct TurtleNamePrompt: View {
+struct TurtleNamePrompt: View {
     @Environment(\.dismiss) private var dismiss
     let avatar: Avatar
-    let initialName: String
-    let allowsDismissal: Bool
     let save: (String) -> Void
     @State private var name: String
     @FocusState private var nameFocused: Bool
 
-    init(avatar: Avatar, initialName: String, allowsDismissal: Bool, save: @escaping (String) -> Void) {
+    init(avatar: Avatar, initialName: String, save: @escaping (String) -> Void) {
         self.avatar = avatar
-        self.initialName = initialName
-        self.allowsDismissal = allowsDismissal
         self.save = save
         _name = State(initialValue: initialName)
     }
@@ -916,16 +626,9 @@ private struct TurtleNamePrompt: View {
                 .frame(width: 104, height: 94)
                 .background(Circle().fill(Theme.greenLight).frame(width: 112, height: 112))
 
-            VStack(spacing: 4) {
-                Text(allowsDismissal ? "Rename your companion" : "What’s your companion’s name?")
-                    .font(Theme.display(.title2))
-                    .foregroundStyle(Theme.ink)
-                if !allowsDismissal {
-                    Text("Your next hour is waiting.")
-                        .font(Theme.rounded(.footnote, .medium))
-                        .foregroundStyle(Theme.subText)
-                }
-            }
+            Text("Rename your companion")
+                .font(Theme.display(.title2))
+                .foregroundStyle(Theme.ink)
 
             TextField("e.g. Moss", text: $name)
                 .font(Theme.rounded(.body, .medium))
@@ -940,12 +643,10 @@ private struct TurtleNamePrompt: View {
                     .stroke(Theme.hairline, lineWidth: 1))
 
             HStack(spacing: 10) {
-                if allowsDismissal {
-                    Button("Cancel") { dismiss() }
-                        .font(Theme.rounded(.subheadline, .semibold))
-                        .foregroundStyle(Theme.subText)
-                        .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-                }
+                Button("Cancel") { dismiss() }
+                    .font(Theme.rounded(.subheadline, .semibold))
+                    .foregroundStyle(Theme.subText)
+                    .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
                 Button("Save name", action: saveName)
                     .buttonStyle(ChunkyButtonStyle())
                     .disabled(trimmedName.isEmpty)
@@ -964,51 +665,3 @@ private struct TurtleNamePrompt: View {
         dismiss()
     }
 }
-
-
-/// A compact, non-blocking acknowledgement. It has a visible checkmark and copy, so the
-/// achievement remains understandable even if the five-second auto-dismiss is missed.
-private struct TurtleCareCelebrationBanner: View {
-    let message: String
-    let openGarden: () -> Void
-    let dismiss: () -> Void
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(Theme.green)
-                .frame(width: 30, height: 30)
-                .background(Theme.greenLight, in: Circle())
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Companion graduated")
-                    .font(Theme.rounded(.subheadline, .bold))
-                    .foregroundStyle(Theme.ink)
-                Text(message)
-                    .font(Theme.rounded(.caption, .medium))
-                    .foregroundStyle(Theme.subText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("View Garden", action: openGarden)
-                    .font(Theme.rounded(.caption, .bold))
-                    .foregroundStyle(Theme.green)
-                    .padding(.top, 2)
-            }
-            Spacer(minLength: 0)
-            Button(action: dismiss) {
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(Theme.subText)
-                    .frame(width: 30, height: 30)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss companion graduation message")
-        }
-        .padding(12)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-            .stroke(Theme.green.opacity(0.35), lineWidth: 1))
-        .shadow(color: Theme.ink.opacity(0.10), radius: 12, x: 0, y: 6)
-        .accessibilityElement(children: .contain)
-    }
-}
-

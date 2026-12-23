@@ -6,7 +6,10 @@ import StoreKit
 /// only — a Debug card.
 struct SettingsView: View {
     @EnvironmentObject var store: AppStore
+    @EnvironmentObject private var ads: SitwellAds
+    @Environment(\.companionTint) private var companionTint
     @State private var nameDraft = ""
+    @State private var access = DeviceAccess.current
     @FocusState private var nameFocused: Bool
     @State private var showPremium = false
     @State private var webDestination: InAppWebDestination?
@@ -24,12 +27,23 @@ struct SettingsView: View {
             ZStack {
                 AppBackground()
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        ScreenHeader(title: "Settings") {}
                         youCard
                         companionCard
                         premiumCard
                         postureCard
                         remindersCard
+                        SettingsGroup("Access & devices") {
+                            DeviceAccessControls(access: $access, inSettings: true)
+                        }
+                        if ads.needsPrivacyOptions && !store.premium.isPremiumActive {
+                            Button("Ad privacy choices") {
+                                Task { await ads.showPrivacyOptions() }
+                            }
+                            .frame(minHeight: 44)
+                            .cardStyle()
+                        }
                         legalCard
                         #if DEBUG
                         debugCard
@@ -50,13 +64,15 @@ struct SettingsView: View {
                 #endif
             }
             .toolbar(.hidden, for: .navigationBar)
-            .tint(Theme.green)
-            .onAppear { nameDraft = store.game.activeTurtleName.isEmpty ? store.displayName : store.game.activeTurtleName }
+            .tint(companionTint)
+            .onAppear { nameDraft = store.game.companionName }
+            .onChange(of: store.game.companionName) { previous, name in
+                if nameDraft == previous || !nameFocused { nameDraft = name }
+            }
         }
         .sheet(isPresented: $showPremium) {
             PremiumSheet()
                 .environmentObject(store)
-                .presentationDetents([.large])
         }
         .sheet(item: $webDestination) { destination in
             InAppWebSheet(destination: destination)
@@ -68,11 +84,12 @@ struct SettingsView: View {
     /// The one bold card: the turtle currently being raised and its name.
     private var youCard: some View {
         HStack(spacing: 16) {
-            OtterHeadView(avatar: store.look.avatar, centersTurtleFace: true)
-                .frame(width: 84, height: 84)
-                .background(Theme.paper, in: Circle())
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Theme.hairline, lineWidth: 1))
+            Image(OtterSprite.name(store.look.avatar, "Idle", 0))
+                .resizable()
+                .scaledToFit()
+                .frame(width: 76, height: 76)
+                .background(Theme.companionWash(store.look.species), in: Circle())
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     TextField("Companion name", text: $nameDraft)
@@ -83,16 +100,20 @@ struct SettingsView: View {
                         .focused($nameFocused)
                         .onSubmit(saveName)
                         .onChange(of: nameDraft) { _, new in if new.count > 20 { nameDraft = String(new.prefix(20)) } }
-                    if nameFocused || nameDraft != store.game.activeTurtleName {
+                    if nameFocused || nameDraft != store.game.companionName {
                         Button("Save", action: saveName)
                             .font(Theme.rounded(.subheadline, .bold))
                             .foregroundStyle(Theme.green)
                             .disabled(nameDraft.trimmingCharacters(in: .whitespaces).isEmpty)
                     } else {
-                        Image(systemName: "pencil")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.subText)
-                            .accessibilityHidden(true)
+                        Button { nameFocused = true } label: {
+                            Image(systemName: "pencil")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.subText)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Rename companion")
                     }
                 }
                 Text("Your posture companion")
@@ -118,8 +139,8 @@ struct SettingsView: View {
     }
 
     private func saveName() {
-        store.rename(nameDraft)
-        nameDraft = store.game.activeTurtleName
+        store.renameCompanion(nameDraft)
+        nameDraft = store.game.companionName
         nameFocused = false
     }
 
@@ -129,7 +150,7 @@ struct SettingsView: View {
     /// a locked analytics surface. The row remains useful after subscribing as the
     /// membership-management entry point.
     private var premiumCard: some View {
-        SettingsGroup("Sitwell Premium", footer: "Deeper posture clarity.") {
+        SettingsGroup("Sitwell Premium") {
             Button { showPremium = true } label: {
                 RowLabel(icon: store.premium.isPremiumActive ? "checkmark.seal.fill" : "sparkles",
                          tint: store.premium.isPremiumActive ? Theme.green : Theme.coin,
@@ -141,7 +162,7 @@ struct SettingsView: View {
                                 .font(Theme.rounded(.caption, .bold))
                                 .foregroundStyle(Theme.green)
                         } else if !store.premium.isPremiumActive, let product = store.premium.products.first {
-                            Text(product.displayPrice)
+                            Text(product.displayPrice + (product.id == PremiumStore.yearlyID ? " / yr" : " / mo"))
                                 .font(Theme.rounded(.caption, .bold))
                                 .foregroundStyle(Theme.coin)
                         }
@@ -163,9 +184,6 @@ struct SettingsView: View {
 
     private var premiumSubtitle: String {
         if store.premium.isPremiumActive {
-            if let planPrice = store.premium.activePlanPrice {
-                return "Current plan: \(planPrice)."
-            }
             return "Your deeper insights are unlocked."
         }
         return "Personal patterns and session graphs."
@@ -175,14 +193,14 @@ struct SettingsView: View {
 
     private var postureCard: some View {
         SettingsGroup("Posture", footer: "Choose when Sitwell nudges you.") {
-            SliderRow(icon: "angle", tint: Theme.green, title: "Slouch threshold",
+            SliderRow(icon: "angle", tint: companionTint, title: "Slouch threshold",
                       value: "\(Int(store.settings.thresholdDegrees))°", binding: settings.thresholdDegrees, range: 8...30, step: 1)
             RowDivider()
-            SliderRow(icon: "timer", tint: Theme.green, title: "Hold for",
+            SliderRow(icon: "timer", tint: companionTint, title: "Hold for",
                       value: "\(Int(store.settings.sustainedSeconds))s", binding: settings.sustainedSeconds,
                       range: 0...60, step: 1, centeredAt: 5)
             RowDivider()
-            SliderRow(icon: "moon.zzz", tint: Theme.green, title: "Quiet after a reminder",
+            SliderRow(icon: "moon.zzz", tint: companionTint, title: "Quiet after a reminder",
                       value: "\(Int(store.settings.cooldownSeconds))s", binding: settings.cooldownSeconds,
                       range: 0...120, step: 5, centeredAt: 5)
         }
@@ -198,27 +216,7 @@ struct SettingsView: View {
             RowDivider()
             ToggleRow(icon: "iphone.radiowaves.left.and.right", tint: Theme.coin, title: "Vibrate while the app is open",
                       isOn: settings.alertHaptics)
-            RowDivider()
-            notificationSettingsRow
         }
-    }
-
-    private var notificationSettingsRow: some View {
-        Button {
-            if store.notificationsAuthorized == nil {
-                Task { await store.requestNotifications() }
-            } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
-                UIApplication.shared.open(url)
-            }
-        } label: {
-            RowLabel(icon: "gear", tint: Theme.subText,
-                     title: store.notificationsAuthorized == nil ? "Allow notifications" : "iPhone notification settings") {
-                Image(systemName: store.notificationsAuthorized == nil ? "chevron.right" : "arrow.up.forward")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.subText)
-            }
-        }
-        .buttonStyle(.plain)
     }
 
     private var legalCard: some View {
@@ -258,7 +256,6 @@ struct SettingsView: View {
                     Text(store.motionDiagnostics)
                         .font(.caption2.monospaced()).foregroundStyle(Theme.subText)
                     Button("Add 200 stars") { store.addDebugCredits(200) }
-                    Button("Graduate turtle") { store.debugGraduateTurtle() }
                     Button("Seed sample calendar") { store.seedDebugCalendar() }
                     Button("Friend says: sit up") {
                         Task {
@@ -514,7 +511,7 @@ private struct IconTile: View {
     }
 }
 
-private struct RowLabel<Trailing: View>: View {
+struct RowLabel<Trailing: View>: View {
     let icon: String
     let tint: Color
     let title: String
@@ -623,256 +620,188 @@ fileprivate struct SliderRow: View {
     }
 }
 
-fileprivate struct RowDivider: View {
+struct RowDivider: View {
     var body: some View {
         Rectangle().fill(Theme.hairline).frame(height: 1).padding(.leading, 58)
     }
 }
 
 struct PremiumSheet: View {
-    @EnvironmentObject var store: AppStore
+    @EnvironmentObject private var premium: PremiumStore
     @Environment(\.dismiss) private var dismiss
     @State private var webDestination: InAppWebDestination?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                premiumHero
-
-                if store.premium.isPremiumActive {
-                    activeMembershipCard
-                } else {
-                    planContent
+        VStack(spacing: 0) {
+            HStack {
+                Text("Sitwell Premium")
+                    .font(Theme.display(.title))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .frame(width: 32, height: 32)
+                        .background(Theme.ink.opacity(0.07), in: Circle())
+                        .frame(width: 44, height: 44)
                 }
-
-                legalFooter
+                .accessibilityLabel("Close")
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 20)
+            .padding(.horizontal, 24)
+            .padding(.top, 16)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    Meadow()
+                        .frame(height: 122)
+                        .overlay(alignment: .bottom) {
+                            HStack(alignment: .bottom, spacing: -8) {
+                                ForEach([Species.otter, .turtle, .fox]) { species in
+                                    Image(OtterSprite.name(Avatar(species: species), "Idle", 0))
+                                        .resizable().scaledToFit()
+                                        .frame(maxWidth: 112, maxHeight: species == .turtle ? 112 : 90)
+                                }
+                            }
+                            .padding(.bottom, 6)
+                            .accessibilityHidden(true)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                    benefits
+                    if typeSize.isAccessibilitySize { checkout }
+                }
+                .frame(maxWidth: 500)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+            if !typeSize.isAccessibilitySize {
+                Divider()
+                checkout
+                    .frame(maxWidth: 500)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+                    .background(Theme.card)
+            }
         }
-        .scrollIndicators(.hidden)
-        .background(AppBackground())
+        .foregroundStyle(Theme.ink)
+        .background(Theme.card.ignoresSafeArea())
+        .presentationDetents([.large])
         .task {
-            if store.premium.products.isEmpty && !store.premium.isPremiumActive {
-                await store.premium.refresh()
+            if premium.products.isEmpty && !premium.isPremiumActive {
+                await premium.refresh()
             }
         }
         .sheet(item: $webDestination) { destination in
             InAppWebSheet(destination: destination)
         }
         .alert("Premium", isPresented: Binding(
-            get: { store.premium.message != nil },
-            set: { if !$0 { store.premium.message = nil } }
+            get: { premium.message != nil },
+            set: { if !$0 { premium.message = nil } }
         )) {
-            Button("OK", role: .cancel) { store.premium.message = nil }
+            Button("OK", role: .cancel) { premium.message = nil }
         } message: {
-            Text(store.premium.message ?? "")
+            Text(premium.message ?? "")
         }
     }
 
-    private var premiumHero: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 7) {
-                Image(systemName: store.premium.isPremiumActive ? "checkmark.circle.fill" : "sparkles")
-                Text(store.premium.isPremiumActive ? "MEMBERSHIP ACTIVE" : "SITWELL PREMIUM")
+    private var benefits: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            benefit("clock", "Find out when you tend to lean")
+            Divider()
+            benefit("chart.xyaxis.line", "Revisit saved session graphs")
+            Divider()
+            benefit("pawprint.fill", "Choose Otter or Fox")
+            if SitwellAds.isBannerConfigured {
+                Divider()
+                benefit("rectangle.slash", "Use Sitwell without ads")
             }
-            .font(Theme.rounded(.caption, .heavy))
-            .tracking(0.9)
-            .foregroundStyle(store.premium.isPremiumActive ? Theme.green : Theme.coin)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background((store.premium.isPremiumActive ? Theme.green : Theme.coin).opacity(0.13), in: Capsule())
-
-            Text(store.premium.isPremiumActive ? "Your posture, in focus." : "Sit better.\nSee the change.")
-                .font(Theme.display(.largeTitle))
-                .foregroundStyle(Theme.ink)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(store.premium.isPremiumActive
-                 ? "Your movement story is ready."
-                 : "A clearer picture of how you sit.")
-                .font(Theme.rounded(.subheadline, .medium))
-                .foregroundStyle(Theme.subText)
-                .multilineTextAlignment(.center)
-
-            PremiumPreviewArtwork(active: store.premium.isPremiumActive)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 24)
-        .padding(.vertical, 24)
-        .background {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Theme.coinLight.opacity(0.9), Theme.card, Theme.companionWash(.turtle)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .stroke(Theme.coin.opacity(0.22), lineWidth: 1)
         }
     }
 
-    private var activeMembershipCard: some View {
-        HStack(alignment: .center, spacing: 14) {
-            Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: 26, weight: .bold))
+    private func benefit(_ symbol: String, _ title: LocalizedStringKey) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.green)
-                .frame(width: 44, height: 44)
-                .background(Theme.green.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Premium is ready")
-                    .font(Theme.rounded(.headline, .bold))
-                    .foregroundStyle(Theme.ink)
-                Text(store.premium.activePlanPrice.map { "Current plan: \($0)." }
-                     ?? "Your session graphs and personalized patterns are unlocked on this Apple ID.")
-                    .font(Theme.rounded(.footnote, .medium))
-                    .foregroundStyle(Theme.subText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+                .frame(width: 34, height: 34)
+                .background(Theme.green.opacity(0.1), in: Circle())
+                .accessibilityHidden(true)
+
+            Text(title)
+                .font(Theme.rounded(.body, .semibold))
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .cardStyle(15)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .padding(.vertical, 4)
     }
 
-    @ViewBuilder
-    private var planContent: some View {
-        if store.premium.isLoading && store.premium.products.isEmpty {
-            VStack(spacing: 10) {
-                ProgressView().tint(Theme.accent)
-                Text("Loading plans…")
-                    .font(Theme.rounded(.footnote, .medium))
-                    .foregroundStyle(Theme.subText)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Loading Premium plans")
-        } else if store.premium.products.isEmpty {
-            VStack(spacing: 10) {
-                Label("Plans are not ready yet", systemImage: "clock.badge.exclamationmark")
-                    .font(Theme.rounded(.subheadline, .bold))
-                    .foregroundStyle(Theme.ink)
-                Text("Please check again in a moment. Your tracking data stays safely on this iPhone.")
+    private var checkout: some View {
+        VStack(spacing: 8) {
+            if premium.isPremiumActive {
+                Label("Premium is active", systemImage: "checkmark.seal.fill")
+                    .font(Theme.rounded(.headline, .bold))
+                    .foregroundStyle(Theme.green)
+                if let price = premium.activePlanPrice { Text(price) }
+            } else if let plan = premium.products.first(where: { $0.id == PremiumStore.monthlyID })
+                        ?? premium.products.first(where: { $0.id == PremiumStore.yearlyID }) {
+                let period = plan.id == PremiumStore.yearlyID ? "year" : "month"
+                Button {
+                    Task { await premium.purchase(plan) }
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            Text("Subscribe")
+                            Spacer(minLength: 12)
+                            Text("\(plan.displayPrice) / \(period)")
+                        }
+                        VStack(spacing: 4) {
+                            Text("Subscribe")
+                            Text("\(plan.displayPrice) / \(period)")
+                        }
+                    }
+                    .font(Theme.rounded(.headline, .bold))
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundStyle(Theme.card)
+                    .background(Theme.ink, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(SitwellPress())
+                .disabled(premium.isLoading)
+                Text("Renews automatically. Cancel anytime.")
                     .font(Theme.rounded(.caption))
                     .foregroundStyle(Theme.subText)
-                    .multilineTextAlignment(.center)
-                Button("Try again") { Task { await store.premium.refresh() } }
+            } else if premium.isLoading {
+                ProgressView("Loading subscription…").padding(.vertical, 8)
+            } else {
+                Text("Subscription unavailable").font(Theme.rounded(.headline, .bold))
+                Button("Retry") { Task { await premium.refresh() } }
                     .buttonStyle(QuietButtonStyle(tint: Theme.accent))
             }
-            .frame(maxWidth: .infinity)
-            .padding(14)
-            .background(Theme.ink.opacity(0.045), in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-        } else {
-            let monthly = store.premium.products.filter { $0.id == PremiumStore.monthlyID }
-            ForEach(monthly.isEmpty ? Array(store.premium.products.prefix(1)) : monthly, id: \.id) { product in
-                Button {
-                    Task { await store.premium.purchase(product) }
-                } label: {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .center) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("MONTHLY MEMBERSHIP")
-                                    .font(Theme.rounded(.caption2, .heavy))
-                                    .tracking(0.6)
-                                    .foregroundStyle(Theme.coin)
-                                Text("Cancel anytime")
-                                    .font(Theme.rounded(.caption, .medium))
-                                    .foregroundStyle(Theme.subText)
-                            }
-                            Spacer(minLength: 10)
-                            VStack(alignment: .trailing, spacing: 0) {
-                                Text(product.displayPrice)
-                                    .font(Theme.display(.title2))
-                                    .foregroundStyle(Theme.ink)
-                                Text("per month")
-                                    .font(Theme.rounded(.caption2, .medium))
-                                    .foregroundStyle(Theme.subText)
-                            }
-                        }
-                        HStack {
-                            Text(store.premium.isLoading ? "Starting…" : "Start Premium")
-                            Spacer()
-                            Image(systemName: "arrow.right")
-                        }
-                        .font(Theme.rounded(.subheadline, .bold))
-                        .foregroundStyle(Theme.card)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
-                    }
-                    .padding(16)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                            .stroke(Theme.coin.opacity(0.42), lineWidth: 1.5)
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(store.premium.isLoading)
-                .opacity(store.premium.isLoading ? 0.6 : 1)
-                .accessibilityLabel("Subscribe to \(product.displayName) for \(product.displayPrice)")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 18) { footerLinks }
+                VStack(spacing: 2) { footerLinks }
             }
+            .font(Theme.rounded(.footnote, .semibold))
+            .foregroundStyle(Theme.subText)
         }
+        .frame(maxWidth: .infinity)
     }
 
-    private var legalFooter: some View {
-        VStack(spacing: 5) {
-            if !store.premium.isPremiumActive {
-                Text("Renews until canceled.")
-                    .font(Theme.rounded(.caption2))
-                    .foregroundStyle(Theme.subText)
-                    .multilineTextAlignment(.center)
-            }
-            HStack(spacing: 14) {
-                if !store.premium.isPremiumActive {
-                    Button("Restore") { Task { await store.premium.restore() } }
-                        .disabled(store.premium.isLoading)
-                }
-                Button("Privacy Policy") {
-                    webDestination = InAppWebDestination(title: "Privacy Policy", url: AppLinks.privacy)
-                }
-                Button("Terms of Use") {
-                    webDestination = InAppWebDestination(title: "Terms of Use", url: AppLinks.terms)
-                }
-                Button(store.premium.isPremiumActive ? "Done" : "Not now") { dismiss() }
-            }
-            .font(Theme.rounded(.caption2, .semibold))
-            .foregroundStyle(Theme.green)
+    @ViewBuilder private var footerLinks: some View {
+        if !premium.isPremiumActive {
+            Button("Restore purchases") { Task { await premium.restore() } }
+                .disabled(premium.isLoading)
         }
-    }
-
-}
-
-/// A quiet visual cue for the deeper view Premium unlocks. It avoids duplicating the
-/// analytics feature list as another wall of text on a purchase screen.
-private struct PremiumPreviewArtwork: View {
-    let active: Bool
-    private let heights: [CGFloat] = [0.32, 0.47, 0.41, 0.66, 0.54, 0.78, 0.62, 0.83, 0.72]
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .bottom, spacing: 5) {
-            ForEach(Array(heights.enumerated()), id: \.offset) { index, height in
-                Capsule()
-                    .fill(index == 7 ? Theme.coin : Theme.green.opacity(active ? 0.72 : 0.42))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 74 * height)
-                }
-            }
-            Rectangle().fill(Theme.ink.opacity(0.10)).frame(height: 1)
+        Button("Privacy") {
+            webDestination = InAppWebDestination(title: "Privacy Policy", url: AppLinks.privacy)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 18)
-        .padding(.bottom, 12)
-        .frame(maxWidth: .infinity, minHeight: 100, alignment: .bottom)
-        .background(Theme.card.opacity(0.72), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .stroke(Theme.ink.opacity(0.06), lineWidth: 1))
-        .accessibilityHidden(true)
+        Button("Terms") {
+            webDestination = InAppWebDestination(title: "Terms of Use", url: AppLinks.terms)
+        }
     }
 }

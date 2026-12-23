@@ -33,10 +33,22 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>GADApplicationIdentifier</key>
+	<string>$(SITWELL_ADMOB_APP_ID)</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Sitwell reads your AirPods' head motion to notice slouching, so your otter can sit up with you. Motion data never leaves your iPhone.</string>
+	<string>Sitwell uses head motion from your headphones to detect slouching and remind you to sit up. Motion data stays on your iPhone.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>SitwellBannerAdUnitID</key>
+	<string>$(SITWELL_BANNER_AD_UNIT_ID)</string>
+	<key>SitwellRewardedAdUnitID</key>
+	<string>$(SITWELL_REWARDED_AD_UNIT_ID)</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Dongle-Light.ttf</string>
+		<string>Dongle-Regular.ttf</string>
+		<string>Dongle-Bold.ttf</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

@@ -25,6 +25,7 @@ enum Theme {
     static let subText = Color(hex: "7A6657")
     /// Good posture (deepened from the pack's sage so it reads on cream).
     static let green = Color(hex: "6E8A5C")
+    static let leafInk = Color(hex: "405C35")
     static let greenLight = Color(hex: "DCE4CF")
     /// Slouching: clay, from the pack's posture-warning squiggle.
     static let warn = Color(hex: "B8694B")
@@ -78,13 +79,28 @@ enum Theme {
     }
 }
 
+private struct CompanionTintKey: EnvironmentKey {
+    static let defaultValue = Theme.green
+}
+
+extension EnvironmentValues {
+    var companionTint: Color {
+        get { self[CompanionTintKey.self] }
+        set { self[CompanionTintKey.self] = newValue }
+    }
+}
+
 /// Full-screen paper background used on every tab.  The companion drawings are softly
 /// hand-painted, so the app surface carries a nearly invisible fixed paper grain rather
 /// than a clinical flat white field.
 struct AppBackground: View {
+    @Environment(\.companionTint) private var companionTint
+
     var body: some View {
         ZStack {
             Theme.bgGradient
+            LinearGradient(colors: [companionTint.opacity(0.10), .clear],
+                           startPoint: .top, endPoint: .center)
             PaperGrain()
         }
         .ignoresSafeArea()

@@ -1,3 +1,5 @@
+import AVFAudio
+import CoreMotion
 import XCTest
 @testable import Sitwell
 
@@ -128,5 +130,66 @@ final class PostureEngineTests: XCTestCase {
         feedConstant(engine, tilt: 5, seconds: 3.0, from: 3.1)
         XCTAssertLessThan(engine.baseline ?? 99, baselineAfterCal,
                           "Baseline should drift toward a more-upright pose")
+    }
+}
+
+extension PostureEngineTests {
+    func testOnboardingDefaultsAndPreservation() {
+        var original = PostureSettings()
+        original.alertSound = false
+        original.sustainedSeconds = 7
+        var expected = original
+        expected.thresholdDegrees = 8
+        expected.cooldownSeconds = 30
+        XCTAssertEqual(OnboardingNudges().applying(to: original), expected)
+    }
+
+    func testOnboardingNudgesUseSelectedAngleAndRepeatInterval() {
+        let angles: [(OnboardingNudges.Angle, Double)] = [(.human, 8), (.almostTurtle, 19), (.turtle, 30)]
+        let intervals: [(OnboardingNudges.Frequency, Double)] = [(.grandma, 60), (.partner, 30), (.mom, 5)]
+        for (angle, threshold) in angles {
+            for (frequency, interval) in intervals {
+                let nudges = OnboardingNudges(angle: angle, frequency: frequency)
+                let engine = PostureEngine(settings: nudges.applying(to: fastSettings()))
+                feedConstant(engine, tilt: 0, seconds: 2.5, from: 0)
+                XCTAssertEqual(engine.ingest(sample(threshold - 1, at: 3)).status, .good)
+                let slouch = threshold + 1
+                XCTAssertFalse(engine.ingest(sample(slouch, at: 4)).shouldAlert)
+                XCTAssertTrue(engine.ingest(sample(slouch, at: 5)).shouldAlert)
+                XCTAssertFalse(engine.ingest(sample(slouch, at: 5 + interval - 0.1)).shouldAlert)
+                XCTAssertTrue(engine.ingest(sample(slouch, at: 5 + interval)).shouldAlert)
+            }
+        }
+    }
+}
+
+final class DeviceAccessTests: XCTestCase {
+    func testOnlyAnActiveBluetoothOutputCounts() {
+        for port: AVAudioSession.Port in [.builtInSpeaker, .builtInReceiver, .headphones, .airPlay, .usbAudio] {
+            let access = DeviceAccess(motion: .authorized, outputs: [(port, "AirPods")])
+            XCTAssertNil(access.bluetoothDevice)
+            XCTAssertFalse(access.isReady(notifications: true))
+        }
+        for port: AVAudioSession.Port in [.bluetoothA2DP, .bluetoothHFP, .bluetoothLE] {
+            let access = DeviceAccess(motion: .authorized, outputs: [(.builtInSpeaker, "Phone"), (port, "Buds")])
+            XCTAssertEqual(access.bluetoothDevice, "Buds")
+            XCTAssertTrue(access.isReady(notifications: true))
+            XCTAssertFalse(access.isReady(notifications: false))
+            XCTAssertFalse(access.isReady(notifications: nil))
+        }
+    }
+
+    func testDisconnectClearsDeviceAndMotionPermissionIsIndependent() {
+        let outputs: [(AVAudioSession.Port, String)] = [(.bluetoothA2DP, "Buds")]
+        var access = DeviceAccess(motion: .authorized, outputs: outputs)
+        XCTAssertTrue(access.isReady(notifications: true))
+        access = DeviceAccess(motion: .authorized, outputs: [])
+        XCTAssertNil(access.bluetoothDevice)
+        XCTAssertFalse(access.isReady(notifications: true))
+        for status: CMAuthorizationStatus in [.denied, .restricted, .notDetermined] {
+            let limited = DeviceAccess(motion: status, outputs: outputs)
+            XCTAssertEqual(limited.bluetoothDevice, "Buds")
+            XCTAssertFalse(limited.isReady(notifications: true))
+        }
     }
 }

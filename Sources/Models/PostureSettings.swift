@@ -8,8 +8,8 @@ struct PostureSettings: Codable, Equatable {
     var sustainedSeconds: TimeInterval = 5
     /// Z — quiet period after an alert before another can fire (0–120s).
     var cooldownSeconds: TimeInterval = 5
-    /// Daily good-posture target selected during onboarding.
-    var dailyUprightGoalMinutes: Double = 60
+    /// Daily upright target. Retained in saved settings for compatibility.
+    var dailyUprightGoalMinutes: Double = DayRecord.dailyGoalMinutes
 
     var alertHaptics: Bool = true
     var alertSound: Bool = true

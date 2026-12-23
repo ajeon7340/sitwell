@@ -6,14 +6,16 @@ import Charts
 /// (mostly slouching). Daily tracking summaries stay out of this screen.
 struct CalendarView: View {
     @EnvironmentObject var store: AppStore
+    @EnvironmentObject private var premium: PremiumStore
+    @EnvironmentObject private var ads: SitwellAds
     @State private var monthAnchor = Date()
-    @State private var selectedDay: Date?
+    @State private var selectedDay: Date? = Date()
 
     private let cal = Calendar.current
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
 
     private var hasPremiumAccess: Bool {
-        store.premium.isPremiumActive
+        ads.canViewAnalytics(with: premium)
     }
 
     var body: some View {
@@ -22,6 +24,15 @@ struct CalendarView: View {
                 AppBackground()
                 ScrollView {
                     VStack(spacing: 16) {
+                        ScreenHeader(title: "Calendar") {
+                            Button("Today") { monthAnchor = Date(); selectedDay = Date() }
+                                .font(Theme.rounded(.subheadline, .bold))
+                                .foregroundStyle(Theme.leafInk)
+                                .padding(.horizontal, 14).padding(.vertical, 7)
+                                .background(Theme.greenLight, in: Capsule())
+                                .frame(minHeight: 44)
+                                .buttonStyle(SitwellPress())
+                        }
                         basicCalendarCard
                         calendarDetailArea
                     }
@@ -35,7 +46,7 @@ struct CalendarView: View {
     }
 
     private var basicCalendarCard: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 7) {
             monthHeader
             weekdayRow
             grid
@@ -62,7 +73,7 @@ struct CalendarView: View {
                     .foregroundStyle(Theme.subText)
                     .multilineTextAlignment(.center)
             }
-            .frame(maxWidth: .infinity, minHeight: 310)
+            .frame(maxWidth: .infinity)
             .padding(16)
             .cardStyle(14)
         }
@@ -525,7 +536,10 @@ struct CalendarView: View {
     }
 
     private func shiftMonth(_ delta: Int) {
-        if let d = cal.date(byAdding: .month, value: delta, to: monthStart) { monthAnchor = d }
+        if let d = cal.date(byAdding: .month, value: delta, to: monthStart) {
+            monthAnchor = d
+            selectedDay = cal.isDate(d, equalTo: Date(), toGranularity: .month) ? Date() : nil
+        }
     }
 
     private var weekdayRow: some View {
@@ -566,7 +580,7 @@ struct CalendarView: View {
         let kind = rec?.kind ?? .neutral
         let today = cal.isDateInToday(date)
         let future = cal.startOfDay(for: date) > cal.startOfDay(for: Date())
-        let careDayEarned = store.game.hasTurtleCarePledge(for: DayKey.key(for: date))
+        let goalReached = rec?.metDailyGoal == true
         let (bg, fg): (Color, Color) = {
             switch kind {
             case .neutral: return (Theme.paper, Theme.subText)
@@ -590,7 +604,7 @@ struct CalendarView: View {
                                 ? Theme.ink : (today ? Theme.ink.opacity(0.4) : .clear), lineWidth: 1.5)
                 )
                 .overlay(alignment: .topTrailing) {
-                    if careDayEarned {
+                    if goalReached {
                         Image(systemName: "checkmark")
                             .font(.system(size: 8, weight: .heavy))
                             .foregroundStyle(Theme.card)
@@ -602,32 +616,32 @@ struct CalendarView: View {
                     }
                 }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SitwellPress())
         .disabled(future)
         .opacity(future ? 0.35 : 1)
-        .accessibilityLabel(dayDescription(date, rec, careDayEarned: careDayEarned))
+        .accessibilityLabel(dayDescription(date, rec, goalReached: goalReached))
         .accessibilityHint(future ? "" : "Shows this day's posture totals")
     }
 
-    private func dayDescription(_ date: Date, _ rec: DayRecord?, careDayEarned: Bool) -> String {
+    private func dayDescription(_ date: Date, _ rec: DayRecord?, goalReached: Bool) -> String {
         let name = longDate(date)
         guard let rec else { return "\(name), not tracked" }
-        let careDay = careDayEarned ? ", companion graduated" : ""
+        let goalNote = goalReached ? ", one-hour upright goal reached" : ""
         switch rec.kind {
-        case .neutral: return "\(name), not enough tracking\(careDay)"
-        case .good: return "\(name), mostly sitting tall, \(Int(rec.goodShare * 100)) percent sitting tall\(careDay)"
-        case .bad: return "\(name), mostly slouching, \(Int(rec.goodShare * 100)) percent sitting tall\(careDay)"
+        case .neutral: return "\(name), not enough tracking\(goalNote)"
+        case .good: return "\(name), mostly sitting tall, \(Int(rec.goodShare * 100)) percent sitting tall\(goalNote)"
+        case .bad: return "\(name), mostly slouching, \(Int(rec.goodShare * 100)) percent sitting tall\(goalNote)"
         }
     }
 
     private var legend: some View {
         HStack(spacing: 10) {
             legendDot(Theme.paper, "No data")
-            legendDot(Theme.green, "Good")
-            legendDot(Theme.warn, "Slouch")
+            legendDot(Theme.green, "Upright")
+            legendDot(Theme.warn, "Leaning")
             HStack(spacing: 4) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.coin)
-                Text("Graduated")
+                Text("1h upright")
             }
         }
         .font(Theme.rounded(.caption2, .semibold))
@@ -665,21 +679,21 @@ struct CalendarView: View {
 
 struct CalendarDayDetailSheet: View {
     @EnvironmentObject var store: AppStore
+    @EnvironmentObject private var premium: PremiumStore
+    @EnvironmentObject private var ads: SitwellAds
     @Environment(\.dismiss) private var dismiss
     let date: Date
     /// Calendar keeps this detail inline; sheet presentation remains available for deep links.
     var inline = false
-    @State private var showPremium = false
-
     private var record: DayRecord? { store.dailyLog[DayKey.key(for: date)] }
-    private var careDayEarned: Bool { store.game.hasTurtleCarePledge(for: DayKey.key(for: date)) }
+    private var goalReached: Bool { record?.metDailyGoal == true }
 
     var body: some View {
         Group {
             if inline {
                 detailContent
                     .padding(16)
-                    .frame(maxWidth: .infinity, minHeight: 310, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                         .stroke(Theme.hairline, lineWidth: 1))
@@ -690,25 +704,26 @@ struct CalendarDayDetailSheet: View {
                 .background(AppBackground())
             }
         }
-        .sheet(isPresented: $showPremium) {
-            PremiumSheet()
-                .environmentObject(store)
-                .presentationDetents([.large])
-        }
     }
 
     private var detailContent: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(dayTitle)
                             .font(Theme.display(.title2))
                             .foregroundStyle(Theme.ink)
-                        Text("Posture summary")
+                        Text(record.map { CalendarView.duration($0.good + $0.bad) + " tracked" } ?? "Daily summary")
                             .font(Theme.rounded(.caption, .medium))
                             .foregroundStyle(Theme.subText)
                     }
                     Spacer()
+                    if let record, record.good + record.bad > 0 {
+                        Text(record.goodShare, format: .percent.precision(.fractionLength(0)))
+                            .font(Theme.display(.title2))
+                            .foregroundStyle(Theme.leafInk)
+                            .accessibilityLabel("Upright percentage")
+                    }
                     if !inline {
                         Button { dismiss() } label: {
                             Image(systemName: "xmark")
@@ -723,29 +738,21 @@ struct CalendarDayDetailSheet: View {
                 }
 
                 if let record, record.good + record.bad > 0 {
-                    HStack(spacing: 10) {
-                        dayMetric("checkmark.circle.fill", "Good",
-                                  CalendarView.duration(record.good), Theme.green)
-                        dayMetric("exclamationmark.circle.fill", "Slouch",
-                                  CalendarView.duration(record.bad), Theme.warn)
-                    }
-
                     HStack {
-                        Text("\(Int((record.goodShare * 100).rounded()))% upright")
+                        Text("\(CalendarView.duration(record.good)) upright")
                         Spacer()
-                        Text("\(CalendarView.duration(record.good + record.bad)) tracked")
+                        Text("\(CalendarView.duration(record.bad)) leaning")
                     }
                     .font(Theme.rounded(.subheadline, .semibold))
-                    .foregroundStyle(Theme.subText)
-
-                    if careDayEarned {
-                        Label("Companion graduated", systemImage: "checkmark.circle.fill")
-                            .font(Theme.rounded(.subheadline, .bold))
-                            .foregroundStyle(Theme.coin)
-                    }
-
-                    Divider().padding(.vertical, 2)
-                    if store.premium.isPremiumActive {
+                    ProgressView(value: record.dailyGoalProgress)
+                        .tint(Theme.green)
+                        .accessibilityLabel("Daily upright goal")
+                    Label(goalReached ? "One hour upright" : "\(Int(record.good / 60)) of 60 upright minutes",
+                          systemImage: goalReached ? "checkmark.circle.fill" : "target")
+                        .font(Theme.rounded(.footnote, .semibold))
+                        .foregroundStyle(Theme.leafInk)
+                    if ads.canViewAnalytics(with: premium) {
+                        Divider().padding(.vertical, 2)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Head motion sessions")
                                 .font(Theme.rounded(.headline, .bold))
@@ -764,31 +771,6 @@ struct CalendarDayDetailSheet: View {
                                 .font(Theme.rounded(.caption, .medium))
                                 .foregroundStyle(Theme.subText)
                         }
-                    } else {
-                        Button { showPremium = true } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "waveform.path.ecg")
-                                    .font(.title3.weight(.bold))
-                                    .foregroundStyle(Theme.coin)
-                                    .frame(width: 40, height: 40)
-                                    .background(Theme.coin.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Head motion sessions")
-                                        .font(Theme.rounded(.subheadline, .bold))
-                                        .foregroundStyle(Theme.ink)
-                                    Text("Premium · one graph per session")
-                                        .font(Theme.rounded(.caption, .medium))
-                                        .foregroundStyle(Theme.subText)
-                                }
-                                Spacer()
-                                Image(systemName: "lock.fill")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(Theme.coin)
-                            }
-                            .padding(14)
-                            .background(Theme.coin.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
                     }
                 } else {
                     Label("No tracking data", systemImage: "calendar.badge.exclamationmark")

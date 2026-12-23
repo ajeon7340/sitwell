@@ -5,7 +5,7 @@
 - App target: `ee.diem.sitwell`
 - Widget target: `ee.diem.sitwell.Widgets`
 - Minimum iOS: 17.0
-- Current release version/build: 1.0.1 (15)
+- Current release candidate: 1.0.3 (31)
 - Increment the build number for every TestFlight/App Store upload.
 
 ## Required before TestFlight

@@ -1,242 +1,303 @@
 import SwiftUI
 
-/// First launch has only two choices: name the turtle, then pick a nudge point.
 struct OnboardingView: View {
-    @EnvironmentObject var store: AppStore
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @FocusState private var nameFocused: Bool
+    @State private var step: Step = .access
+    @State private var access = DeviceAccess.current
+    @State private var name = ""
+    @State private var nudges = OnboardingNudges()
+    @State private var wakeStart: Date?
 
-    enum Step: Int, Comparable {
-        case name, nudgePoint
-        static func < (a: Step, b: Step) -> Bool { a.rawValue < b.rawValue }
+    private enum Step {
+        case access, wake, name, nudges
+
+        var title: String {
+            switch self {
+            case .access: "Get ready to track"
+            case .wake: "Meet your turtle"
+            case .name: "Name your turtle"
+            case .nudges: "Set your reminders"
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .access: "Connect your AirPods and choose what to allow."
+            case .wake: "Your turtle moves with you. Sit tall to help it stand up straight."
+            case .name: "Pick a nickname or keep Moss. You can change it in Settings."
+            case .nudges: "Choose how far you lean before a nudge and how often it repeats."
+            }
+        }
     }
 
-    @State private var step: Step = .name
-    @State private var forward = true
-    @State private var name = ""
-    @State private var thresholdDegrees = PostureSettings().thresholdDegrees
-    @FocusState private var nameFocused: Bool
-
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private let turtleAccent = Theme.green
+    private var accessReady: Bool {
+        access.isReady(notifications: store.notificationsAuthorized)
+    }
+    private var canAdvance: Bool { step != .access || accessReady }
+    private var stepNumber: Int {
+        switch step {
+        case .access: 1
+        case .wake: 2
+        case .name: 3
+        case .nudges: 4
+        }
+    }
 
     var body: some View {
-        ZStack {
-            OnboardingBackground()
-            Group {
-                switch step {
-                case .name: nameStep
-                case .nudgePoint: nudgePointStep
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                navigation
+                GeometryReader { viewport in
+                    let compact = viewport.size.height < 575
+                    ScrollViewReader { reader in
+                        ScrollView {
+                            VStack(spacing: compact ? 12 : 20) {
+                                heading
+                                illustration(height: viewport.size.height, width: viewport.size.width)
+                                switch step {
+                                case .access:
+                                    DeviceAccessControls(access: $access, inSettings: false)
+                                case .wake:
+                                    Label("Daily goal · 60 min upright", systemImage: "target")
+                                        .font(Theme.rounded(.subheadline, .semibold))
+                                        .foregroundStyle(Theme.leafInk)
+                                        .padding(.horizontal, 16).padding(.vertical, 10)
+                                        .background(Theme.greenLight, in: Capsule())
+                                case .name:
+                                    nameField.id("nickname")
+                                case .nudges:
+                                    nudgeSettings
+                                }
+                            }
+                            .padding(.vertical, compact ? 6 : 14)
+                            .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollDismissesKeyboard(.interactively)
+                        .onChange(of: viewport.size.height) { _, _ in
+                            if nameFocused { reader.scrollTo("nickname", anchor: .bottom) }
+                        }
+                        .id(step)
+                        .transition(.opacity)
+                    }
                 }
+                Button(action: advance) {
+                    Text(step == .nudges ? "Start using Sitwell" : step == .wake ? "Name my turtle" : "Continue")
+                        .font(Theme.display(.headline))
+                        .foregroundStyle(canAdvance ? Theme.card : Theme.subText)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(canAdvance ? Theme.ink : Theme.ink.opacity(0.09), in: tile)
+                }
+                .disabled(!canAdvance)
+                .padding(.top, 12)
             }
-            .transition(.asymmetric(
-                insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
-                removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
+            .padding(.horizontal, geometry.size.width < 390 ? 18 : 24)
+            .padding(.bottom, geometry.safeAreaInsets.bottom > 0 ? 6 : 14)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
         }
+        .foregroundStyle(Theme.ink)
+        .background(Theme.paper.ignoresSafeArea())
+        .buttonStyle(OnboardingButtonStyle())
         #if DEBUG
-        .task { debugJump() }
+        .task {
+            switch ProcessInfo.processInfo.environment["SC_ONBOARD"] {
+            case "wake": go(.wake)
+            case "name", "companion", "otter": step = .name
+            case "threshold", "nudges": name = "Alex"; step = .nudges
+            default: break
+            }
+        }
         #endif
     }
 
-    private func go(_ next: Step) {
-        forward = next > step
-        nameFocused = false
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.9)) {
-            step = next
-        }
-    }
+    private var tile: RoundedRectangle { RoundedRectangle(cornerRadius: 16, style: .continuous) }
 
-    private func finish(requestNotifications: Bool) {
-        var settings = store.settings
-        settings.thresholdDegrees = thresholdDegrees
-        store.updateSettings(settings)
-
-        if requestNotifications {
-            Task {
-                _ = await NotificationManager.shared.requestAuthorization()
-                store.completeOnboarding(name: trimmedName)
-            }
-        } else {
-            store.notificationsDeclined = true
+    private func advance() {
+        switch step {
+        case .access:
+            access = .current
+            if accessReady { go(.wake) }
+        case .wake: go(.name)
+        case .name: go(.nudges)
+        case .nudges:
+            store.notificationsDeclined = store.notificationsAuthorized != true
+            store.updateSettings(nudges.applying(to: store.settings))
             store.completeOnboarding(name: trimmedName)
         }
     }
 
-    // MARK: Chrome
+    private func go(_ next: Step) {
+        nameFocused = false
+        if next == .wake { wakeStart = .now }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { step = next }
+    }
 
-    private func stepBar(_ index: Int, back: Step?) -> some View {
-        HStack(spacing: 12) {
-            if let back {
-                Button { go(back) } label: {
+    private var navigation: some View {
+        HStack(spacing: 8) {
+            if step != .access {
+                Button {
+                    go(step == .nudges ? .name : step == .name ? .wake : .access)
+                } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(Theme.ink)
-                        .frame(width: Theme.controlSize, height: Theme.controlSize)
+                        .font(.body.weight(.semibold))
+                        .frame(width: 52, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Back")
             } else {
-                Color.clear.frame(width: Theme.controlSize, height: Theme.controlSize)
+                Color.clear.frame(width: 52, height: 44)
             }
-
             HStack(spacing: 5) {
-                ForEach(0..<2) { item in
-                    Capsule()
-                        .fill(item <= index ? turtleAccent : Theme.ink.opacity(0.12))
+                ForEach(1...4, id: \.self) { index in
+                    Capsule().fill(index <= stepNumber ? Theme.green : Theme.ink.opacity(0.12))
                         .frame(height: 6)
                 }
             }
+            .frame(maxWidth: 222)
             .accessibilityElement()
-            .accessibilityLabel("Step \(index + 1) of 2")
-            Color.clear.frame(width: Theme.controlSize, height: Theme.controlSize)
+            .accessibilityLabel("Step \(stepNumber) of 4")
+            if step == .access && !accessReady {
+                Button { go(.wake) } label: {
+                    Text("Skip").font(Theme.rounded(.subheadline, .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                        .frame(width: 52, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityHint("Finish setup later in Settings under Access & devices.")
+            } else {
+                Color.clear.frame(width: 52, height: 44)
+            }
         }
-        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity)
     }
 
-    private func title(_ text: String, _ subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("SITWELL")
-                .font(Theme.rounded(.caption, .heavy))
-                .tracking(1.2)
-                .foregroundStyle(turtleAccent)
-            Text(text)
-                .font(Theme.display(.largeTitle))
-                .foregroundStyle(Theme.ink)
+    private var heading: some View {
+        VStack(spacing: 6) {
+            Text(step.title)
+                .font(Theme.display(.title))
                 .accessibilityAddTraits(.isHeader)
-            Text(subtitle)
-                .font(Theme.rounded(.body))
+            Text(step.subtitle)
+                .font(Theme.rounded(.subheadline, .medium))
                 .foregroundStyle(Theme.subText)
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 320)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
     }
 
-    private func continueButton(_ text: String, disabled: Bool = false,
-                                action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(text) }
-            .buttonStyle(ChunkyButtonStyle())
-            .disabled(disabled)
-            .opacity(disabled ? 0.48 : 1)
-            .padding(.horizontal, 20)
+    // Full, uncropped 800 × 720 sprites. The colored disc is a backdrop, never a mask.
+    @ViewBuilder
+    private func illustration(height: CGFloat, width: CGFloat) -> some View {
+        let maximum = min(width * 0.90, 310)
+        let reserved: CGFloat = step == .access ? 350 : step == .nudges ? 363 : 225
+        let side = min(maximum, max(126, height - reserved))
+        if !(step == .name && nameFocused && height < 380) {
+            ZStack {
+                Circle().fill(Theme.greenLight)
+                switch step {
+                case .access:
+                    OtterView(pose: .resting, blinks: !reduceMotion)
+                        .frame(width: side, height: side * 0.9)
+                        .offset(y: -side * 0.073)
+                case .wake, .name:
+                    OtterView(pose: .upright, blinks: !reduceMotion,
+                              action: step == .wake && wakeStart != nil ? .wake : nil,
+                              actionStart: wakeStart ?? .distantPast)
+                        .frame(width: side * 0.98, height: side * 0.882)
+                        .task(id: wakeStart) {
+                            guard step == .wake, wakeStart != nil else { return }
+                            try? await Task.sleep(for: .seconds(OtterAction.wake.duration))
+                            if !Task.isCancelled { wakeStart = nil }
+                        }
+                case .nudges:
+                    let pose = nudges.angle.preview
+                    Image(OtterSprite.name(Avatar(), "Posture", pose.frame))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: side, height: side * 0.9)
+                        .offset(x: pose.x * side, y: pose.y * side)
+                        .transaction { $0.animation = nil }
+                }
+            }
+            .frame(width: side, height: side)
+            .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
-    // MARK: 1. Name
+    private var nameField: some View {
+        TextField("Moss", text: $name)
+            .font(Theme.display(.title3))
+            .focused($nameFocused)
+            .textContentType(.nickname)
+            .multilineTextAlignment(.center)
+            .accessibilityLabel("Your turtle’s name (optional)")
+            .autocorrectionDisabled()
+            .submitLabel(.continue)
+            .onSubmit { go(.nudges) }
+            .onChange(of: name) { _, value in
+                if value.count > 20 { name = String(value.prefix(20)) }
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 60)
+            .background(Theme.card, in: tile)
+            .overlay(tile.strokeBorder(nameFocused ? Theme.green : Theme.hairline, lineWidth: 1.5))
+    }
 
-    private var nameStep: some View {
-        VStack(spacing: 0) {
-            stepBar(0, back: nil)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    title("Name your turtle", "One upright hour graduates them.")
+    private var nudgeSettings: some View {
+        VStack(spacing: 12) {
+            options("Lean angle", OnboardingNudges.Angle.allCases,
+                    selection: $nudges.angle) { ($0.label, "\($0.rawValue)°") }
+            options("Repeat after", OnboardingNudges.Frequency.allCases,
+                    selection: $nudges.frequency) { ($0.label, $0 == .grandma ? "1 min" : "\($0.rawValue) sec") }
+        }
+    }
 
-                    OtterView(avatar: Avatar(species: .turtle), pose: .upright)
-                        .frame(width: 190, height: 190)
-                        .frame(maxWidth: .infinity)
-                        .background(Circle().fill(Theme.greenLight).frame(width: 212, height: 212))
+    private func options<Option: Hashable>(_ title: String, _ choices: [Option], selection: Binding<Option>,
+                                            labels: @escaping (Option) -> (String, String)) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(Theme.display(.subheadline)).accessibilityAddTraits(.isHeader)
+            layout {
+                ForEach(choices, id: \.self) { choice in
+                    let selected = selection.wrappedValue == choice
+                    let (label, value) = labels(choice)
+                    Button {
+                        if !selected { Haptics.tap() }
+                        selection.wrappedValue = choice
+                    } label: {
+                        VStack(spacing: 3) {
+                            Text(value).font(Theme.display(.headline)).monospacedDigit()
+                            Text(label).font(Theme.rounded(.caption, .medium))
+                        }
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(selected ? Theme.leafInk : Theme.ink)
                         .padding(.vertical, 8)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        TextField("e.g. Moss", text: $name)
-                            .font(Theme.rounded(.body, .medium))
-                            .focused($nameFocused)
-                            .textContentType(.nickname)
-                            .accessibilityLabel("Your turtle's name")
-                            .autocorrectionDisabled()
-                            .submitLabel(.continue)
-                            .onSubmit {
-                                guard !trimmedName.isEmpty else { return }
-                                go(.nudgePoint)
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 50)
-                            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                                .stroke(Theme.hairline, lineWidth: 1))
-
-                        Label("10% of Sitwell revenue is donated to help save turtles.", systemImage: "heart.fill")
-                            .font(Theme.rounded(.caption, .semibold))
-                            .foregroundStyle(Theme.green)
-                            .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 60)
+                        .background(selected ? Theme.greenLight : Theme.card, in: tile)
+                        .overlay(tile.strokeBorder(selected ? Theme.green : Theme.hairline, lineWidth: selected ? 2 : 1))
                     }
+                    .accessibilityLabel("\(label), \(value)")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                .padding(20)
             }
-            .scrollDismissesKeyboard(.interactively)
-            continueButton("Continue", disabled: trimmedName.isEmpty) { go(.nudgePoint) }
-                .padding(.bottom, 8)
         }
     }
-
-    // MARK: 2. The one useful control
-
-    private var nudgePointStep: some View {
-        VStack(spacing: 0) {
-            stepBar(1, back: .name)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    title("Set your nudge", "Wear AirPods, sit tall, then lean to test.")
-
-                    OtterView(avatar: Avatar(species: .turtle), pose: .upright)
-                        .frame(width: 150, height: 150)
-                        .frame(maxWidth: .infinity)
-                        .background(Circle().fill(Theme.greenLight).frame(width: 172, height: 172))
-                        .padding(.vertical, 4)
-
-                    VStack(alignment: .leading, spacing: 9) {
-                        HStack {
-                            Label("Nudge at", systemImage: "bell.badge")
-                                .font(Theme.rounded(.subheadline, .bold))
-                                .foregroundStyle(Theme.ink)
-                            Spacer()
-                            Text("\(Int(thresholdDegrees))°")
-                                .font(Theme.rounded(.headline, .heavy))
-                                .foregroundStyle(turtleAccent)
-                        }
-                        Slider(value: $thresholdDegrees, in: 8...30, step: 1)
-                            .tint(turtleAccent)
-                        HStack {
-                            Text("Sooner")
-                            Spacer()
-                            Text("Later")
-                        }
-                        .font(Theme.rounded(.caption2, .semibold))
-                        .foregroundStyle(Theme.subText)
-                    }
-                    .padding(16)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                        .stroke(Theme.hairline, lineWidth: 1))
-
-                    Text("Adjust anytime in Settings.")
-                        .font(Theme.rounded(.footnote, .medium))
-                        .foregroundStyle(Theme.subText)
-                }
-                .padding(20)
-            }
-            VStack(spacing: 5) {
-                continueButton("Start") { finish(requestNotifications: true) }
-                Button("Not now") { finish(requestNotifications: false) }
-                    .font(Theme.rounded(.subheadline, .semibold))
-                    .foregroundStyle(Theme.subText)
-                    .frame(minHeight: 44)
-            }
-            .padding(.bottom, 8)
-        }
-    }
-
-    #if DEBUG
-    /// Screenshot affordance: SC_ONBOARD=name|threshold jumps to the requested step.
-    private func debugJump() {
-        switch ProcessInfo.processInfo.environment["SC_ONBOARD"] {
-        case "threshold", "nudges": name = "Alex"; step = .nudgePoint
-        case "name", "companion": step = .name
-        default: break
-        }
-    }
-    #endif
 }
 
-private struct OnboardingBackground: View {
-    var body: some View {
-        Theme.paper
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
+private struct OnboardingButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

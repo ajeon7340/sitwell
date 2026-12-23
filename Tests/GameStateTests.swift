@@ -30,40 +30,43 @@ final class GameStateTests: XCTestCase {
         XCTAssertEqual(g.credits, 0)
     }
 
-    func testTurtleCarePledgeIsEarnedOnceAfterOneGoodHour() {
-        var g = GameState()
-        XCTAssertFalse(g.earnTurtleCarePledgeIfEligible(dayKey: "2026-11-29", goodSeconds: 3_599))
-        XCTAssertTrue(g.earnTurtleCarePledgeIfEligible(dayKey: "2026-11-29", goodSeconds: 3_600))
-        XCTAssertTrue(g.hasTurtleCarePledge(for: "2026-11-29"))
-        XCTAssertEqual(g.turtleCarePledgeCount, 1)
-        XCTAssertFalse(g.earnTurtleCarePledgeIfEligible(dayKey: "2026-11-29", goodSeconds: 7_200))
-    }
-
-    func testOneGoodHourGraduatesNamedTurtleAndKeepsElapsedDays() {
-        var g = GameState()
-        let calendar = Calendar(identifier: .gregorian)
-        let start = calendar.date(from: DateComponents(year: 2026, month: 11, day: 1))!
-        let completed = calendar.date(byAdding: .day, value: 4, to: start)!
-
-        // The name was chosen on Nov 1. One upright hour on Nov 5 graduates this turtle.
-        g.nameActiveTurtle("Moss", at: start)
-        XCTAssertTrue(g.earnTurtleCarePledgeIfEligible(dayKey: "2026-11-05", goodSeconds: 3_600))
-        let grown = g.applyCarePledgeToActiveTurtle(dayKey: "2026-11-05", at: completed)
-
-        XCTAssertNotNil(grown)
-        XCTAssertTrue(g.activeTurtleName.isEmpty)
-        XCTAssertEqual(g.grownTurtles.count, 1)
-        XCTAssertEqual(g.grownTurtles[0].name, "Moss")
-        XCTAssertEqual(g.grownTurtles[0].pledgeDays, 1)
-        XCTAssertEqual(g.grownTurtles[0].daysToGrow, 5)
+    func testLegacyProgressAndNameSurviveUpgradeWithoutAdvancing() throws {
+        let old = #"{"activeTurtleName":"Ripple","gardenGoodSeconds":800,"turtleCarePledgeDays":["2026-01-01"],"residentVisits":{"2026-01-01":{"residentID":"B5D981A2-1C5D-4D1B-A47A-6D041243AB16","uprightSeconds":54}}}"#
+        var state = try JSONDecoder().decode(GameState.self, from: Data(old.utf8))
+        state.tickGoodPosture(dt: 3601)
+        let data = try JSONEncoder().encode(state)
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(saved["gardenGoodSeconds"] as? Int, 800)
+        XCTAssertEqual((saved["residentVisits"] as? [String: Any])?.count, 1)
+        XCTAssertEqual(saved["turtleCarePledgeDays"] as? [String], ["2026-01-01"])
+        XCTAssertEqual(try JSONDecoder().decode(GameState.self, from: data).companionName, "Ripple")
     }
 
     func testOldSavesWithLevelFieldsStillDecode() throws {
-        // Saves written while levels existed carry a claimed-levels key; it's ignored.
         let old = #"{"credits":42,"totalGoodSeconds":900,"creditFraction":0.25,"claimedRewardLevelsValue":[2,3]}"#
-        let g = try JSONDecoder().decode(GameState.self, from: Data(old.utf8))
-        XCTAssertEqual(g.credits, 42)
-        XCTAssertEqual(g.nextStarProgress, 0.25, accuracy: 0.001)
-        XCTAssertEqual(g.turtleCarePledgeCount, 0)
+        let state = try JSONDecoder().decode(GameState.self, from: Data(old.utf8))
+        XCTAssertEqual(state.credits, 42)
+        XCTAssertEqual(state.nextStarProgress, 0.25, accuracy: 0.001)
+        XCTAssertEqual(state.companionName, "Moss")
+    }
+
+    func testDailyGoalCountsOnlyUprightTime() {
+        XCTAssertEqual(DayRecord(good: 1800, bad: 3600, uprightGoalMinutes: 20).dailyGoalProgress, 0.5)
+        XCTAssertFalse(DayRecord(good: 3599).metDailyGoal)
+        XCTAssertTrue(DayRecord(good: 3600).metDailyGoal)
+    }
+
+    func testProgressCapsAtOneHourWithoutDiscardingExtraTime() {
+        let record = DayRecord(good: 7200)
+        XCTAssertEqual(record.dailyGoalProgress, 1)
+        XCTAssertEqual(record.good, 7200)
+        XCTAssertEqual(DayRecord().dailyGoalProgress, 0)
+    }
+
+    func testNameSurvivesMultipleHours() {
+        var state = GameState()
+        state.nameActiveTurtle("Clover")
+        state.tickGoodPosture(dt: 10800)
+        XCTAssertEqual(state.companionName, "Clover")
     }
 }

@@ -22,7 +22,7 @@ Simulator dev flags (Debug builds; pass with `SIMCTL_CHILD_` prefix to `simctl l
 | `SC_TAB=0,1,3,4` | Open on Today, Friends, History, or Settings |
 | `SC_SEED=1` | Skip onboarding with a sample companion, stars, calendar data, and the demo friends. No permission prompts. |
 | `SC_SHEET=invite` | Open the invite sheet on the Friends tab |
-| `SC_ONBOARD=otter\|nudges` | Jump to an onboarding step (fresh install) |
+| `SC_ONBOARD=access\|wake\|name\|nudges` | Jump to an onboarding step (fresh install) |
 | `SC_SIM_SLOUCH_AFTER=n` | Simulated source slouches 30° after n seconds |
 
 ## How it fits together
@@ -31,6 +31,16 @@ Simulator dev flags (Debug builds; pass with `SIMCTL_CHILD_` prefix to `simctl l
 - **Friends**: `Sources/Social/`. `SocialStore` drives the UI; `CloudKitBackend` stores
   profiles (name, otter look, live status), links, and nudges in the CloudKit public
   database. `DemoBackend` is an offline demo (Settings → Debug → Demo friends).
+
+## AdMob
+
+Debug uses Google's test banner and rewarded video units. To serve ads in a Release archive, set these Xcode build settings for the app target:
+
+- `SITWELL_ADMOB_APP_ID` to the iOS app ID from AdMob
+- `SITWELL_BANNER_AD_UNIT_ID` to the Today banner unit
+- `SITWELL_REWARDED_AD_UNIT_ID` to the rewarded video unit
+
+Configure the app's privacy messages in AdMob before enabling production ads. Every build that links Google Mobile Ads needs a valid application ID at launch. The build checks the application, banner and rewarded IDs in the processed app Info.plist against the verified units for each configuration. Update the validation step when rotating units.
 
 ## Art
 

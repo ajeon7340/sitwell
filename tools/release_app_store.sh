@@ -42,6 +42,8 @@ echo "Checking Apple Development private-key access..."
 codesign --force --sign "$development_identity" "$codesign_test"
 codesign --verify --strict "$codesign_test"
 
+(cd "$sitwell_dir" && xcodegen generate)
+
 build_settings=$(xcodebuild \
     -project "$project_path" \
     -scheme Sitwell \

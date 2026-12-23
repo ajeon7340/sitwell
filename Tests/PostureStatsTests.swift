@@ -188,18 +188,29 @@ final class StatusPrivacyTests: XCTestCase {
     func testSideLeansDoNotMirrorTheCompanion() {
         let store = AppStore()
         store.isTrackingSession = true
-        store.status = .slouching
-
-        store.slouchSide = .left
+        var time = 0.0
+        func feed(pitch: Double, roll: Double, count: Int = 8) {
+            for _ in 0..<count {
+                store.handleSample(MotionSample(pitchDegrees: pitch, rollDegrees: roll,
+                                                absoluteTiltDegrees: hypot(pitch, roll), timestamp: time))
+                time += 0.1
+            }
+        }
+        feed(pitch: 0, roll: 0, count: 60)
+        XCTAssertEqual(store.status, .good)
+        feed(pitch: 0, roll: -30)
+        XCTAssertEqual(store.slouchSide, .left)
         XCTAssertEqual(store.otterPose, .upright)
-
-        store.slouchSide = .right
+        feed(pitch: 0, roll: 30)
+        XCTAssertEqual(store.slouchSide, .right)
         XCTAssertEqual(store.otterPose, .upright)
-
-        store.slouchSide = .forward
+        feed(pitch: 30, roll: 0)
+        XCTAssertEqual(store.slouchSide, .forward)
         guard case .slouch = store.otterPose else {
             return XCTFail("Forward posture should keep the forward-slouch animation")
         }
+        store.recalibrate()
+        XCTAssertEqual(store.otterPose, .upright)
         store.isTrackingSession = false
     }
 
@@ -230,5 +241,55 @@ final class StatusPrivacyTests: XCTestCase {
         store.updateSettings(s)
         XCTAssertEqual(store.liveStatus, .slouching)
         store.isTrackingSession = false
+    }
+}
+
+@MainActor
+final class AdAccessTests: XCTestCase {
+    func testAdsWaitForEntitlements() {
+        let premium = PremiumStore()
+        XCTAssertFalse(premium.didCheckEntitlements)
+        XCTAssertFalse(premium.allowsAds)
+    }
+
+    #if DEBUG
+    func testPremiumBlocksRewardedRequestsAndUnlocksAnalytics() async {
+        let premium = PremiumStore()
+        premium.debugPremiumOverride = true
+        let ads = SitwellAds()
+        XCTAssertFalse(premium.allowsAds)
+        XCTAssertTrue(ads.canViewAnalytics(with: premium))
+        await ads.watchForAnalytics(with: premium)
+        XCTAssertFalse(ads.isPreparing)
+        XCTAssertFalse(ads.isLoadingReward)
+        XCTAssertNil(ads.message)
+    }
+
+    func testDebugBuildContainsTestUnits() {
+        XCTAssertTrue(SitwellAds.isBannerConfigured)
+        XCTAssertEqual(SitwellAds().bannerID, "ca-app-pub-3940256099942544/2934735716")
+        XCTAssertTrue(SitwellAds().isRewardConfigured)
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "SitwellRewardedAdUnitID") as? String,
+                       "ca-app-pub-3940256099942544/1712485313")
+    }
+    #endif
+
+    func testDayPassExpiryAndRelaunch() {
+        let key = "analyticsAdPassExpiry"
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: key)
+        defer { defaults.set(previous, forKey: key) }
+        defaults.set(Date().addingTimeInterval(600), forKey: key)
+        let valid = SitwellAds()
+        valid.expirePassIfNeeded()
+        XCTAssertTrue(valid.hasAnalyticsPass)
+        XCTAssertTrue(valid.canViewAnalytics(with: PremiumStore()))
+        defaults.set(Date().addingTimeInterval(-1), forKey: key)
+        let expired = SitwellAds()
+        XCTAssertFalse(expired.hasAnalyticsPass)
+        expired.expirePassIfNeeded()
+        XCTAssertNil(expired.expiresAt)
+        XCTAssertNil(defaults.object(forKey: key))
+        XCTAssertFalse(SitwellAds().canViewAnalytics(with: PremiumStore()))
     }
 }

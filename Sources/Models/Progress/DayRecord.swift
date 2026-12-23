@@ -143,6 +143,10 @@ struct DayRecord: Codable, Equatable {
 
     var goodShare: Double { good + bad > 0 ? good / (good + bad) : 0 }
 
+    static let dailyGoalMinutes = 60.0
+    var dailyGoalProgress: Double { min(1, max(0, good / (Self.dailyGoalMinutes * 60))) }
+    var metDailyGoal: Bool { dailyGoalProgress >= 1 }
+
     func reachedUprightGoal(fallbackMinutes: Double) -> Bool {
         good >= max(1, uprightGoalMinutes ?? fallbackMinutes) * 60
     }

@@ -1,14 +1,8 @@
 import Foundation
 import Combine
+import CoreMotion
 import SwiftUI
 import UIKit
-
-/// A short-lived, on-device acknowledgement shown on Today when a measured one-hour
-/// Turtle Time target turns into a care day.
-struct TurtleCareCelebration: Equatable, Identifiable {
-    let id = UUID()
-    let message: String
-}
 
 /// Everything the UI binds to, and the wiring between sensing and the game systems.
 ///
@@ -33,14 +27,11 @@ final class AppStore: ObservableObject {
     @Published var settings = PostureSettings()
     /// Per-day posture totals for the calendar, keyed "yyyy-MM-dd".
     @Published var dailyLog: [String: DayRecord] = [:]
-    /// Cleared by HomeView after its non-blocking celebration banner has been seen.
-    @Published var turtleCareCelebration: TurtleCareCelebration?
-
     // MARK: Social (kept locally while the Friends experience is paused)
     let social = SocialStore()
     let premium = PremiumStore()
 
-    /// Which tab is showing (0 Today, 1 Garden, 2 Calendar, 3 Analytics, 4 Settings).
+    /// Which tab is showing (0 Today, 1 Calendar, 2 Analytics, 3 Settings).
     /// Dev affordance: launch on a tab
     /// via `SIMCTL_CHILD_SC_TAB=n xcrun simctl launch …`.
     @Published var selectedTab = 0
@@ -50,7 +41,7 @@ final class AppStore: ObservableObject {
     /// Distinct from `settings.notificationsEnabled`: the user can deny the OS prompt and
     /// the in-app toggle would otherwise lie about nudges working.
     @Published var notificationsAuthorized: Bool?
-    /// The person said "Not now" to notifications in onboarding: never prompt on our own
+    /// The person skipped notifications in onboarding: never prompt on our own
     /// after that (Today keeps a card to turn them on).
     var notificationsDeclined: Bool {
         get { UserDefaults.standard.bool(forKey: "sitwell.notifications.declined") }
@@ -76,6 +67,7 @@ final class AppStore: ObservableObject {
 
     // MARK: Live session state
     @Published var motionAvailable = false
+    @Published private(set) var motionAccessDeferred = false
     @Published var status: PostureStatus = .unavailable {
         didSet { if status != oldValue { postureStateChanged(from: oldValue) } }
     }
@@ -333,17 +325,11 @@ final class AppStore: ObservableObject {
         social.profileChanged()
     }
 
-    /// A graduation starts a fresh companion cycle. This intentionally changes only the
-    /// turtle's name, not the person's social profile name.
-    func nameNextTurtle(_ name: String) {
+    /// A companion nickname is separate from the social profile.
+    func renameCompanion(_ name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         game.nameActiveTurtle(trimmed)
-        save()
-    }
-
-    func renameGraduatedTurtle(id: UUID, to name: String) {
-        game.renameGrownTurtle(id: id, to: name)
         save()
     }
 
@@ -358,15 +344,10 @@ final class AppStore: ObservableObject {
     func onAppActive() {
         inBackground = false
         NotificationManager.shared.cancelBackgroundLimitNotice()
-        // Nothing asks for a permission, starts the AirPods feed, or publishes to friends
-        // until onboarding is done — its last step explains each
-        // first, then `completeOnboarding` comes back through here.
+        // The onboarding cards handle permission requests before tracking begins.
         guard hasOnboarded else { return }
 
-        // Never prompt from here: permission is asked only when the person says yes
-        // (onboarding's "Turn on nudges", or "Allow notifications" in Settings). Just read
-        // the current state — a denial shows a fix-it hint in Settings — and register for
-        // CloudKit pushes once allowed.
+        // Refresh existing notification access without triggering a prompt.
         Task { await refreshNotificationState() }
 
         // "Start Posture Session" intent (Siri / AirPods-connect automation): consume the
@@ -393,13 +374,22 @@ final class AppStore: ObservableObject {
         if !isRunning {
             isRunning = true
             subscribe()
-            activeSource.start()
+            // Starting Core Motion can prompt immediately. Respect "set up later"
+            // across launches until the person opts in from Today or Settings.
+            motionAccessDeferred = !usingSimulatedSource && CMHeadphoneMotionManager.authorizationStatus() == .notDetermined
+            if !motionAccessDeferred { activeSource.start() }
             startHeartbeat()
         }
         if motionAvailable && !isTrackingSession {
             isTrackingSession = true
         }
         updatePostureLiveActivity(ensureRunning: true)
+    }
+
+    func requestDeferredMotionAccess() {
+        guard motionAccessDeferred else { return }
+        motionAccessDeferred = false
+        activeSource.start()
     }
 
     func onAppInactive() { }
@@ -433,6 +423,7 @@ final class AppStore: ObservableObject {
         goodStreakSeconds = 0
         cancellables.removeAll()
         usingSimulatedSource = useSim
+        motionAccessDeferred = false
         engine.recalibrate()
         isTrackingSession = false
         subscribe()
@@ -576,7 +567,7 @@ final class AppStore: ObservableObject {
 
     // MARK: Sample → posture
 
-    private func handleSample(_ sample: MotionSample) {
+    func handleSample(_ sample: MotionSample) {
         lastMotionSampleUptime = ProcessInfo.processInfo.systemUptime
         // Samples arrive at 25–60 Hz, and EVERY @Published assignment fires
         // objectWillChange — re-rendering every view observing this store, whether or not
@@ -606,7 +597,10 @@ final class AppStore: ObservableObject {
         if status != tick.status { status = tick.status }
         if slouchSide != tick.side { slouchSide = tick.side }
         publishRounded(tick.forwardDeviation, into: \.forwardDeviation)
-        publishAvatarDeviation(tick.forwardDeviation, timestamp: sample.timestamp)
+        // The engine reports the dominant angle for nudges. Only forward tilt
+        // belongs in the companion's forward-bending animation.
+        let lateral = tick.side == .left || tick.side == .right
+        publishAvatarDeviation(lateral ? 0 : tick.forwardDeviation, timestamp: sample.timestamp)
 
         if tick.shouldAlert, fireSlouchAlert(side: tick.side), !currentSlouchHadNudge {
             currentSlouchHadNudge = true
@@ -757,6 +751,8 @@ final class AppStore: ObservableObject {
         forwardDeviation = 0
         slouchSide = .none
         smoothedAvatarDeviation = 0
+        avatarPostureFrame = 0
+        lastAvatarPosePublish = -Double.infinity
         engine.recalibrate()
         Haptics.tap()
     }
@@ -892,28 +888,14 @@ final class AppStore: ObservableObject {
 
     /// Accumulate today's good/bad posture seconds for the calendar.
     private func logDay(good: TimeInterval = 0, bad: TimeInterval = 0) {
-        let key = DayKey.key(for: Date())
+        let now = Date()
+        let key = DayKey.key(for: now)
         var rec = dailyLog[key] ?? DayRecord()
+        rec.uprightGoalMinutes = DayRecord.dailyGoalMinutes
         rec.good += good
         rec.bad += bad
         dailyLog[key] = rec
 
-        // Turtle Time is intentionally awarded from measured upright seconds, not an
-        // editable goal or a tap. It is one pledge per local calendar day, so a long work
-        // session cannot manufacture multiple claims in a single day.
-        if good > 0,
-           !game.activeTurtleName.isEmpty,
-           game.earnTurtleCarePledgeIfEligible(dayKey: key, goodSeconds: rec.good) {
-            let grown = game.applyCarePledgeToActiveTurtle(dayKey: key, species: look.species)
-            if let grown {
-                turtleCareCelebration = TurtleCareCelebration(
-                    message: "\(grown.name) graduated in \(grown.daysToGrow) \(grown.daysToGrow == 1 ? "day" : "days") and joined your Companion Garden.")
-            }
-            Haptics.success()
-            // The ten-second autosave is normally enough for posture totals, but a newly
-            // earned pledge should survive an immediate app close.
-            save()
-        }
     }
 
     private func updateAnalytics(_ posture: AnalyticsPosture, dt: TimeInterval) {
@@ -980,20 +962,6 @@ final class AppStore: ObservableObject {
         save()
     }
 
-    /// Exercises the same completion path as the measured one-hour target without
-    /// changing a person's real posture totals. Intended only for visual QA of the
-    /// graduation banner and Garden card.
-    func debugGraduateTurtle() {
-        if game.activeTurtleName.isEmpty {
-            game.nameActiveTurtle("Moss")
-        }
-        guard let grown = game.applyCarePledgeToActiveTurtle(dayKey: DayKey.key(for: Date()), species: look.species) else { return }
-        turtleCareCelebration = TurtleCareCelebration(
-            message: "\(grown.name) graduated in \(grown.daysToGrow) \(grown.daysToGrow == 1 ? "day" : "days") and joined your Companion Garden.")
-        Haptics.success()
-        save()
-    }
-
     /// Paint a few sample days into the calendar so the colors can be seen without waiting.
     func seedDebugCalendar() {
         let cal = Calendar.current
@@ -1007,19 +975,19 @@ final class AppStore: ObservableObject {
                                           goodStreaks: [420, 640, 300],
                                           slouchStreaks: [40, 75], nudgeCount: 2,
                                           nudgeRecoverySeconds: [18, 24], selfCorrections: 1,
-                                          uprightGoalMinutes: 20)
+                                          uprightGoalMinutes: DayRecord.dailyGoalMinutes)
             case 1:
                 dailyLog[key] = DayRecord(good: 300, bad: 1200,
                                           goodStreaks: [180, 240],
                                           slouchStreaks: [120, 90, 60], nudgeCount: 3,
                                           nudgeRecoverySeconds: [52, 88], selfCorrections: 0,
-                                          uprightGoalMinutes: 20)
+                                          uprightGoalMinutes: DayRecord.dailyGoalMinutes)
             default:
                 dailyLog[key] = DayRecord(good: 900, bad: 600,
                                           goodStreaks: [300, 180],
                                           slouchStreaks: [180, 240], nudgeCount: 2,
                                           nudgeRecoverySeconds: [35], selfCorrections: 1,
-                                          uprightGoalMinutes: 20)
+                                          uprightGoalMinutes: DayRecord.dailyGoalMinutes)
             }
         }
         save()
@@ -1110,6 +1078,7 @@ final class AppStore: ObservableObject {
             restoredSettings.sustainedSeconds = 5
             restoredSettings.cooldownSeconds = 5
         }
+        restoredSettings.dailyUprightGoalMinutes = DayRecord.dailyGoalMinutes
         settings = restoredSettings
         dailyLog = snap.dailyLog ?? [:]
 

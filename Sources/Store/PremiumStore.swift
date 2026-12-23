@@ -12,6 +12,8 @@ final class PremiumStore: ObservableObject {
 
     @Published private(set) var products: [Product] = []
     @Published private(set) var hasPremiumAccess = false
+    @Published private(set) var didCheckEntitlements = false
+    var allowsAds: Bool { didCheckEntitlements && !isPremiumActive }
     /// The StoreKit product that granted the active entitlement. Keeping the ID lets the
     /// settings screen name the plan and its localized price after purchase.
     @Published private(set) var activeProductID: String?
@@ -148,6 +150,7 @@ final class PremiumStore: ObservableObject {
         }
         self.activeProductID = activeProductID
         hasPremiumAccess = activeProductID != nil
+        didCheckEntitlements = true
     }
 
     private func verified<T>(_ result: VerificationResult<T>) -> T? {
