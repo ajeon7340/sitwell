@@ -59,6 +59,16 @@ struct DeviceAccessControls: View {
                     detail: access.bluetoothDevice ?? "Connect your AirPods")
             }
             .accessibilityValue(access.bluetoothDevice ?? "Not connected")
+
+            if !inSettings {
+                Text(AppStore.openAppNotice)
+                    .font(Theme.rounded(.footnote, .medium))
+                    .foregroundStyle(Theme.subText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 4)
+            }
         }
         .sheet(isPresented: $showHeadphones, onDismiss: refresh) {
             headphoneSetup

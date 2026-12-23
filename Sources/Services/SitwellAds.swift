@@ -119,6 +119,13 @@ final class SitwellAds: NSObject, ObservableObject, FullScreenContentDelegate {
     }
 }
 
+struct TodayBannerVisible: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 struct TodayAdBanner: View {
     @EnvironmentObject private var ads: SitwellAds
     @State private var loaded = false
@@ -148,6 +155,7 @@ struct TodayAdBanner: View {
             .allowsHitTesting(loaded)
             .accessibilityHidden(!loaded)
             .padding(.bottom, loaded ? 12 : 0)
+            .preference(key: TodayBannerVisible.self, value: loaded)
         }
     }
 }

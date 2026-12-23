@@ -20,6 +20,7 @@ struct CompanionScene: View, Equatable {
     /// Moves only the authored sprite, preserving the card surface and overlays.
     var characterVerticalOffset: CGFloat = 0
     var characterWidthFraction: CGFloat = 0.64
+    var characterHeightFraction: CGFloat = 0.91
     /// Home owns an explicit responsive height and should fill the full card width.
     /// Compact tiles keep the authored 1.25 aspect ratio to derive their own height.
     var fillsContainer = false
@@ -42,6 +43,7 @@ struct CompanionScene: View, Equatable {
         lhs.speaking == rhs.speaking &&
         lhs.characterVerticalOffset == rhs.characterVerticalOffset &&
         lhs.characterWidthFraction == rhs.characterWidthFraction &&
+        lhs.characterHeightFraction == rhs.characterHeightFraction &&
         lhs.fillsContainer == rhs.fillsContainer &&
         lhs.backgroundColor == rhs.backgroundColor
     }
@@ -60,17 +62,20 @@ struct CompanionScene: View, Equatable {
     private var sceneCanvas: some View {
         GeometryReader { geometry in
             let width = geometry.size.width * characterWidthFraction
-            let fittedHeight = min(width / OtterSprite.aspect, geometry.size.height * 0.91)
+            let fittedHeight = min(width / OtterSprite.aspect, geometry.size.height * characterHeightFraction)
+            // The visible soles are about 93% down the image. Keep them on the
+            // clearing when the banner or the available card height changes.
+            let groundOffset = geometry.size.height * 0.34 - fittedHeight * 0.43
             sprite
                 .frame(width: width, height: fillsContainer ? fittedHeight : geometry.size.height * 0.84)
                 .background(alignment: .bottom) {
                     if fillsContainer {
-                        Ellipse().fill(Theme.ink.opacity(0.12))
-                            .frame(width: min(geometry.size.width * 0.42, geometry.size.height * 0.54), height: 10)
-                            .padding(.bottom, fittedHeight * 0.045)
+                        Ellipse().fill(Theme.ink.opacity(0.15))
+                            .frame(width: fittedHeight * 0.55, height: fittedHeight * 0.052)
+                            .padding(.bottom, fittedHeight * 0.041)
                     }
                 }
-                .offset(y: characterVerticalOffset)
+                .offset(y: characterVerticalOffset + (fillsContainer ? groundOffset : 0))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: fillsContainer ? .center : .bottom)
         }
     }

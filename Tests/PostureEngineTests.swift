@@ -80,6 +80,36 @@ final class PostureEngineTests: XCTestCase {
         XCTAssertTrue(afterCooldown.shouldAlert, "Alert should fire again after cooldown")
     }
 
+    func testRepeatRemindersBackOffDuringOneLongSlouch() {
+        XCTAssertEqual(PostureEngine.repeatInterval(base: 5, alertsSoFar: 1), 5)
+        XCTAssertEqual(PostureEngine.repeatInterval(base: 5, alertsSoFar: 2), 10)
+        XCTAssertEqual(PostureEngine.repeatInterval(base: 5, alertsSoFar: 3), 20)
+        XCTAssertEqual(PostureEngine.repeatInterval(base: 5, alertsSoFar: 20), 300)
+        // A chosen interval above the cap is kept as is.
+        XCTAssertEqual(PostureEngine.repeatInterval(base: 600, alertsSoFar: 5), 600)
+
+        // Engine (sustained 1 s, interval 2 s): within one slouch the gaps grow 2 s, 4 s;
+        // sitting up resets them to the person's 2 s.
+        let engine = PostureEngine(settings: fastSettings())
+        feedConstant(engine, tilt: 0, seconds: 2.5, from: 0)
+        func alertTimes(tilt: Double, from: Int, to: Int) -> [Double] {
+            (from...to).compactMap { i in
+                let t = Double(i) / 10
+                return engine.ingest(sample(tilt, at: t)).shouldAlert ? t : nil
+            }
+        }
+        let first = alertTimes(tilt: 20, from: 30, to: 120)
+        XCTAssertEqual(first.count, 3)
+        if first.count == 3 {
+            XCTAssertEqual(first[1] - first[0], 2, accuracy: 0.15)
+            XCTAssertEqual(first[2] - first[1], 4, accuracy: 0.15)
+        }
+        XCTAssertEqual(engine.ingest(sample(0, at: 12.1)).status, .good)
+        let second = alertTimes(tilt: 20, from: 122, to: 170)
+        XCTAssertEqual(second.count, 2)
+        if second.count == 2 { XCTAssertEqual(second[1] - second[0], 2, accuracy: 0.15) }
+    }
+
     func testRecoveringToGoodClearsSlouchTimer() {
         let engine = PostureEngine(settings: fastSettings())
         feedConstant(engine, tilt: 0, seconds: 2.5, from: 0)

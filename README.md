@@ -28,6 +28,7 @@ Simulator dev flags (Debug builds; pass with `SIMCTL_CHILD_` prefix to `simctl l
 ## How it fits together
 
 - **Companion**: Choose a turtle, otter, or fox. The Today screen shows live posture and an idle or sleep animation. Tap an upright companion to wave.
+- **Measuring**: only while Sitwell is open on screen. There is no background mode, so iOS suspends the app (and the AirPods feed) when it leaves the screen or the phone locks. The screen is kept awake during a session (`isIdleTimerDisabled`); on return the session resumes without a false "session ended" notice.
 - **Friends**: `Sources/Social/`. `SocialStore` drives the UI; `CloudKitBackend` stores
   profiles (name, otter look, live status), links, and nudges in the CloudKit public
   database. `DemoBackend` is an offline demo (Settings → Debug → Demo friends).
@@ -44,11 +45,15 @@ Configure the app's privacy messages in AdMob before enabling production ads. Ev
 
 ## Art
 
-The companion art were generated with ChatGPT/Codex (soft, outline-free illustration).
-Import or refresh them with:
+The otter and fox share the turtle's 400 × 360 stage. Run the renderer from
+the project root to preview their poses and replace the corresponding catalog
+images. Omit `--install` to generate previews only. When editing the wake
+poses, check the ground positions in `OtterSprite.wakeBaselines` too.
 
 ```sh
-python3 tools/import_otter_sprites.py     # otter idle/walk/posture frames, aligned on one canvas, × fur tones
+npm install --prefix .build/companion-art @napi-rs/canvas@1.2.1
+NODE_PATH="$PWD/.build/companion-art/node_modules" dest=.build/companion-art \
+  node tools/companion-art/render.cjs --install
 ```
 
 ## Friends: CloudKit setup (one-time)

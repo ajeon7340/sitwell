@@ -65,6 +65,21 @@ final class PostureEngine {
     // Sustained-slouch tracking
     private var slouchStartedAt: TimeInterval?
     private var lastAlertAt: TimeInterval?
+    /// Reminders already sent during the current unbroken slouch.
+    private var alertsThisSlouch = 0
+
+    /// Longest gap between repeat reminders while someone stays slouched.
+    static let maxRepeatInterval: TimeInterval = 300
+
+    /// Wait before the next reminder in one unbroken slouch. The first repeat uses the
+    /// person's own interval; each further one doubles it (capped at 5 min, or their own
+    /// interval if that is longer), so a long slouch isn't a banner every few seconds.
+    /// The base resets as soon as posture is good again.
+    static func repeatInterval(base: TimeInterval, alertsSoFar: Int) -> TimeInterval {
+        guard alertsSoFar > 1 else { return base }
+        let doubled = base * pow(2, Double(min(alertsSoFar - 1, 16)))
+        return min(doubled, max(base, maxRepeatInterval))
+    }
 
     /// Timestamp of the previous ingested sample, so drift uses the *actual* elapsed time
     /// rather than assuming a fixed sample rate (real AirPods and the simulator differ).
@@ -113,6 +128,7 @@ final class PostureEngine {
         // baseline (or a previous motion source, whose timeline is unrelated) can make the
         // cooldown comparison go negative and silently suppress the next nudge.
         lastAlertAt = nil
+        alertsThisSlouch = 0
         lastSampleTimestamp = nil
     }
 
@@ -126,11 +142,13 @@ final class PostureEngine {
         slouchStartedAt = nil
         lastAlertAt = nil
         lastSampleTimestamp = sample.timestamp
+        alertsThisSlouch = 0
         baselineCommittedAt = nil   // explicit user accept → no post-calibration grace
     }
 
     func handleUnavailable() -> PostureTick {
         slouchStartedAt = nil
+        alertsThisSlouch = 0
         return PostureTick(status: .unavailable, forwardDeviation: 0, lateralDeviation: 0, side: .none,
                            shouldAlert: false)
     }
@@ -142,6 +160,7 @@ final class PostureEngine {
     /// makes alerts rarer, never spurious.)
     func pauseTracking() {
         slouchStartedAt = nil
+        alertsThisSlouch = 0
         lastSampleTimestamp = nil
     }
 
@@ -171,6 +190,7 @@ final class PostureEngine {
             // Good posture. Slowly correct drift toward this (better) pose, then clear slouch.
             applyDrift(toward: metric(sample), dt: dt)
             slouchStartedAt = nil
+            alertsThisSlouch = 0
             return PostureTick(status: .good, forwardDeviation: max(0, deviation), lateralDeviation: lateral, side: .none,
                                shouldAlert: false)
         }
@@ -197,10 +217,12 @@ final class PostureEngine {
 
         var shouldAlert = false
         if heldFor >= settings.sustainedSeconds && !inGrace {
-            let cooledDown = lastAlertAt.map { sample.timestamp - $0 >= settings.cooldownSeconds } ?? true
+            let wait = Self.repeatInterval(base: settings.cooldownSeconds, alertsSoFar: alertsThisSlouch)
+            let cooledDown = lastAlertAt.map { sample.timestamp - $0 >= wait } ?? true
             if cooledDown {
                 shouldAlert = true
                 lastAlertAt = sample.timestamp
+                alertsThisSlouch += 1
             }
         }
 

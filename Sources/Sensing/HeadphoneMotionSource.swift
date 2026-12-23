@@ -127,6 +127,7 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
         lastSampleAt = 0   // else a start() within sampleTimeout reports "available" with no feed
         pollTimer?.cancel()
         pollTimer = nil
+        lastPollAt = 0
         availabilitySubject.send(false)
     }
 
@@ -190,8 +191,19 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
     /// Head motion is available iff a real sample arrived within the last `sampleTimeout`.
     /// Worn AirPods stream at 25–60 Hz, so a gap this long means they were removed or are no
     /// longer being worn → stop measuring. Only emits on a real change (no flapping).
+    /// Uptime of the previous poll, to tell an app suspension from a silent feed.
+    private var lastPollAt: TimeInterval = 0
+
     private func refreshAvailability() {
         guard wantRunning else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        // iOS suspends the app in the background, so neither polls nor samples run. On
+        // wake the last sample looks old only because we were asleep: grace-stamp it so
+        // the feed has a moment to resume. A disconnect zeroes lastSampleAt and stays stale.
+        if lastPollAt > 0, now - lastPollAt > sampleTimeout, lastSampleAt > 0 {
+            lastSampleAt = now
+        }
+        lastPollAt = now
         // Duty-cycle pause: no samples BY DESIGN, so the staleness check would read the
         // silence as "AirPods removed" and end the session. Freeze availability as-is;
         // a real removal during a pause is caught within ~sampleTimeout of the resume.

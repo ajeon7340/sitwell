@@ -9,6 +9,7 @@ struct HomeView: View {
     @Environment(\.companionTint) private var companionTint
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showConnectHeadphones = false
+    @State private var bannerVisible = false
     @State private var recalibrating = false
     @State private var showTurtleNamePrompt = false
     @State private var turtleNameDraft = ""
@@ -32,6 +33,7 @@ struct HomeView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .onPreferenceChange(TodayBannerVisible.self) { bannerVisible = $0 }
             .alert(motionAlertTitle, isPresented: $showConnectHeadphones) {
                 if store.motionBlockedReason == .permissionDenied {
                     Button("Open Settings") {
@@ -64,11 +66,10 @@ struct HomeView: View {
     }
 
     /// Reserve enough vertical room for live posture and the daily goal.
-    /// The turtle remains visually large because its canvas fills the card width.
     private func compactHeroHeight(for screenHeight: CGFloat) -> CGFloat {
         let needsAlerts = (store.settings.alertBanner || store.settings.sessionNotices)
             && store.notificationsAuthorized != true
-        let controls: CGFloat = needsAlerts ? 290 : 237
+        let controls: CGFloat = needsAlerts ? 330 : 277   // + the open-app notice
         return max(dynamicTypeSize.isAccessibilitySize ? 232 : 174, screenHeight - controls)
     }
 
@@ -80,6 +81,12 @@ struct HomeView: View {
                 alertsCard
             }
             dashboardCard
+            Text(AppStore.openAppNotice)
+                .font(Theme.rounded(.footnote, .medium))
+                .foregroundStyle(Theme.subText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, Theme.screenPadding)
         .padding(.top, 6)
@@ -96,7 +103,8 @@ struct HomeView: View {
                        walking: store.companionIsWalking,
                        speaking: false,
                        characterVerticalOffset: 0,
-                       characterWidthFraction: 0.87,
+                       characterWidthFraction: bannerVisible ? 0.68 : 0.87,
+                       characterHeightFraction: bannerVisible ? 0.70 : 0.91,
                        fillsContainer: true,
                        backgroundColor: companionTint.opacity(0.08))
             .equatable()

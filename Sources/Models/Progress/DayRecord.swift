@@ -53,6 +53,26 @@ struct HeadMotionSession: Codable, Equatable, Identifiable {
         return true
     }
 
+    /// Most points a finished session keeps once its day is over. A chart is drawn at
+    /// phone width, so more than this adds size without adding detail.
+    static let archivedPointLimit = 360
+
+    /// A copy thinned to at most `archivedPointLimit` points, evenly spaced, always keeping
+    /// the first and last point so the chart's time span is unchanged.
+    func archived() -> HeadMotionSession {
+        guard points.count > Self.archivedPointLimit else { return self }
+        let step = Double(points.count - 1) / Double(Self.archivedPointLimit - 1)
+        var kept: [Point] = []
+        kept.reserveCapacity(Self.archivedPointLimit)
+        for i in 0..<Self.archivedPointLimit {
+            kept.append(points[Int((Double(i) * step).rounded())])
+        }
+        var copy = self
+        copy.points = kept
+        copy.samplingInterval = max(samplingInterval, step * samplingInterval)
+        return copy
+    }
+
     mutating func finish(at date: Date = Date()) {
         endedAt = date
     }

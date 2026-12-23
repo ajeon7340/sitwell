@@ -31,6 +31,26 @@ final class DayRecordTests: XCTestCase {
         XCTAssertEqual(session.points.map(\.elapsed), [0, 2])
     }
 
+    func testPastDayTracesAreThinnedButTodayIsKept() {
+        let points = (0..<1_800).map {
+            HeadMotionSession.Point(elapsed: Double($0) * 2, forwardDegrees: Double($0 % 20), lateralDegrees: 0)
+        }
+        let session = HeadMotionSession(startedAt: Date(), endedAt: Date(), points: points)
+        let today = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let yesterday = today.addingTimeInterval(-86_400)
+        let log = [
+            DayKey.key(for: today): DayRecord(good: 10, headMotionSessions: [session]),
+            DayKey.key(for: yesterday): DayRecord(good: 20, headMotionSessions: [session]),
+        ]
+        let out = AppStore.compactingPastTraces(log, today: today)
+        XCTAssertEqual(out[DayKey.key(for: today)]?.headMotionSessions.first?.points.count, 1_800)
+        let old = out[DayKey.key(for: yesterday)]
+        XCTAssertEqual(old?.good, 20)
+        XCTAssertEqual(old?.headMotionSessions.first?.points.count, HeadMotionSession.archivedPointLimit)
+        XCTAssertEqual(old?.headMotionSessions.first?.points.first?.elapsed, 0)
+        XCTAssertEqual(old?.headMotionSessions.first?.points.last?.elapsed, 3_598)
+    }
+
     func testHeadMotionTraceRetainsBothAxes() {
         var session = HeadMotionSession(samplingInterval: 2)
         _ = session.append(elapsed: 0, forwardDegrees: 6.5, lateralDegrees: -4.25)

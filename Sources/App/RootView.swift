@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 
 struct RootView: View {
@@ -5,6 +6,7 @@ struct RootView: View {
     @EnvironmentObject private var premium: PremiumStore
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var ads = SitwellAds()
+    @Environment(\.requestReview) private var requestReview
 
     private var showsAds: Bool { store.hasOnboarded && premium.allowsAds }
 
@@ -33,6 +35,15 @@ struct RootView: View {
             guard let expiry = ads.expiresAt else { return }
             try? await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
             if !Task.isCancelled { ads.expirePassIfNeeded() }
+        }
+        .onChange(of: store.shouldRequestReview) { _, ask in
+            guard ask else { return }
+            store.shouldRequestReview = false
+            Task {
+                // Let the goal celebration land before the system sheet appears.
+                try? await Task.sleep(for: .seconds(2))
+                if scenePhase == .active { requestReview() }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

@@ -103,7 +103,7 @@ struct SettingsView: View {
                     if nameFocused || nameDraft != store.game.companionName {
                         Button("Save", action: saveName)
                             .font(Theme.rounded(.subheadline, .bold))
-                            .foregroundStyle(Theme.green)
+                            .foregroundStyle(Theme.greenText)
                             .disabled(nameDraft.trimmingCharacters(in: .whitespaces).isEmpty)
                     } else {
                         Button { nameFocused = true } label: {
@@ -160,11 +160,11 @@ struct SettingsView: View {
                         if store.premium.isPremiumActive, let planPrice = store.premium.activePlanPrice {
                             Text(planPrice)
                                 .font(Theme.rounded(.caption, .bold))
-                                .foregroundStyle(Theme.green)
+                                .foregroundStyle(Theme.greenText)
                         } else if !store.premium.isPremiumActive, let product = store.premium.products.first {
                             Text(product.displayPrice + (product.id == PremiumStore.yearlyID ? " / yr" : " / mo"))
                                 .font(Theme.rounded(.caption, .bold))
-                                .foregroundStyle(Theme.coin)
+                                .foregroundStyle(Theme.coinText)
                         }
                         Image(systemName: "chevron.right")
                             .font(.footnote.weight(.bold))

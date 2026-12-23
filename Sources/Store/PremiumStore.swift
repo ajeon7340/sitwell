@@ -73,11 +73,11 @@ final class PremiumStore: ObservableObject {
         // Entitlement verification must not depend on the storefront being reachable.
         // A subscribed user keeps access if product metadata is temporarily unavailable.
         async let entitlementRefresh: Void = updateEntitlement()
-        do {
-            products = try await Product.products(for: Self.productIDs)
-                .sorted { $0.price < $1.price }
-        } catch {
-            message = "Premium plans are temporarily unavailable. Please try again later."
+        // No alert here: refresh also runs silently in the background (Settings, Analytics),
+        // and a failure would pop up later over an unrelated screen. The plan sheet shows
+        // "Subscription unavailable" with Retry while `products` is empty.
+        if let loaded = try? await Product.products(for: Self.productIDs) {
+            products = loaded.sorted { $0.price < $1.price }
         }
         await entitlementRefresh
     }
@@ -107,27 +107,16 @@ final class PremiumStore: ObservableObject {
     func restore() async {
         isLoading = true
         defer { isLoading = false }
-        // A restore can only reconcile products Apple already knows about. If the
-        // subscription metadata has not been created in App Store Connect yet, explain
-        // that directly instead of surfacing StoreKit's generic restore failure.
-        if products.isEmpty {
-            do {
-                products = try await Product.products(for: Self.productIDs)
-                    .sorted { $0.price < $1.price }
-            } catch {
-                message = "Sitwell Premium hasn't been configured in App Store Connect yet."
-                return
-            }
-        }
-        guard !products.isEmpty else {
-            message = "Sitwell Premium hasn't been configured in App Store Connect yet."
-            return
-        }
         do {
             try await StoreKit.AppStore.sync()
             await updateEntitlement()
+            if !hasPremiumAccess {
+                message = "No active Sitwell Premium subscription was found for this Apple Account."
+            }
+        } catch StoreKitError.userCancelled {
+            // The person dismissed the Apple Account sign-in; nothing to report.
         } catch {
-            message = "We couldn't reach your App Store purchase history. Check your Sandbox Apple Account and try again."
+            message = "We couldn't reach the App Store. Check your connection and try again."
         }
     }
 

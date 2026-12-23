@@ -94,9 +94,24 @@ final class AppStore: ObservableObject {
     static let dozeAfter: TimeInterval = 45
     private var smoothedAvatarDeviation: Double = 0
     private var lastAvatarPosePublish: TimeInterval = -Double.infinity
+    /// Shown on Today and in onboarding. There is no background mode: iOS suspends
+    /// the app (and the AirPods feed) when it leaves the screen or the phone locks.
+    static let openAppNotice = "Sitwell measures only while the app is open on your screen. The screen stays on during a session."
+
+    /// Keep the screen awake only while a session is measuring in front of the person.
+    /// Auto-lock would suspend the app and stop measuring; outside a session the normal
+    /// auto-lock (and its battery saving) applies.
+    private func updateIdleTimer() {
+        let keepAwake = isTrackingSession && !inBackground
+        if UIApplication.shared.isIdleTimerDisabled != keepAwake {
+            UIApplication.shared.isIdleTimerDisabled = keepAwake
+        }
+    }
+
     @Published var isTrackingSession = false {
         didSet {
             guard isTrackingSession != oldValue else { return }
+            updateIdleTimer()
             postureStateChanged()
             if isTrackingSession {
                 beginWakeTransitionIfNeeded()
@@ -343,6 +358,7 @@ final class AppStore: ObservableObject {
 
     func onAppActive() {
         inBackground = false
+        updateIdleTimer()
         NotificationManager.shared.cancelBackgroundLimitNotice()
         // The onboarding cards handle permission requests before tracking begins.
         guard hasOnboarded else { return }
@@ -396,6 +412,7 @@ final class AppStore: ObservableObject {
 
     func onAppBackground() {
         inBackground = true
+        updateIdleTimer()
         // Never enter the background while the energy-saving duty cycle has deliberately
         // stopped Core Motion. A paused source freezes availability by design, so AirPods
         // removed during that pause could otherwise leave a stale session running.
@@ -568,7 +585,14 @@ final class AppStore: ObservableObject {
     // MARK: Sample → posture
 
     func handleSample(_ sample: MotionSample) {
-        lastMotionSampleUptime = ProcessInfo.processInfo.systemUptime
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        // First sample after the app was suspended (or the feed stalled): nothing was
+        // measured in between, so a slouch seen before the gap can't count as held
+        // through it — otherwise this sample could fire an instant reminder.
+        if lastMotionSampleUptime > 0, nowUptime - lastMotionSampleUptime > 3.0 {
+            engine.pauseTracking()
+        }
+        lastMotionSampleUptime = nowUptime
         // Samples arrive at 25–60 Hz, and EVERY @Published assignment fires
         // objectWillChange — re-rendering every view observing this store, whether or not
         // the value changed. Publishing raw doubles per sample redrew the whole app up to
@@ -646,11 +670,11 @@ final class AppStore: ObservableObject {
     /// willPresent delegate keeps the banner visible even while Sitwell is in the foreground.
     @discardableResult
     private func fireSlouchAlert(side: SlouchSide) -> Bool {
-        guard settings.alertBanner else { return false }
+        guard settings.alertBanner, settings.notificationsEnabled else { return false }
         if settings.alertHaptics && UIApplication.shared.applicationState == .active {
             Haptics.gentleNudge()
         }
-        NotificationManager.shared.fireSlouchNudge(withSound: true, side: side)
+        NotificationManager.shared.fireSlouchNudge(withSound: settings.alertSound, side: side)
         return true
     }
 
@@ -768,7 +792,23 @@ final class AppStore: ObservableObject {
         heartbeat = t
     }
 
+    /// Uptime of the previous heartbeat. A long gap means iOS suspended the app (there is
+    /// no background mode), not that the AirPods went silent.
+    private var lastHeartbeatUptime: TimeInterval = 0
+
     private func tickGame(dt: TimeInterval) {
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        let resumedFromSuspension = lastHeartbeatUptime > 0 && nowUptime - lastHeartbeatUptime > 3.0
+        lastHeartbeatUptime = nowUptime
+        if resumedFromSuspension && isTrackingSession && lastMotionSampleUptime > 0 {
+            // The app just woke up. Give Core Motion the same few seconds to deliver again
+            // instead of reading the suspended time as "AirPods removed" — that used to end
+            // the session (with a "Posture session ended" banner) and restart it every time
+            // the person came back to the app. A real removal is still caught 3 s later.
+            lastMotionSampleUptime = nowUptime
+            // Nothing was measured while suspended, so a slouch can't have been "held".
+            engine.pauseTracking()
+        }
         // A second, coordinator-level watchdog protects against a missed Core Motion
         // disconnect callback. It is disabled only during our intentional foreground
         // duty-cycle pause and for the debug simulator.
@@ -892,10 +932,25 @@ final class AppStore: ObservableObject {
         let key = DayKey.key(for: now)
         var rec = dailyLog[key] ?? DayRecord()
         rec.uprightGoalMinutes = DayRecord.dailyGoalMinutes
+        let wasMet = rec.metDailyGoal
         rec.good += good
         rec.bad += bad
         dailyLog[key] = rec
+        if !wasMet, rec.metDailyGoal { dailyGoalReached() }
 
+    }
+
+    // MARK: App Store review
+
+    /// Set once, the first time someone reaches the daily upright goal — a good moment to
+    /// ask. RootView turns it into the system review prompt (iOS decides whether to show it).
+    @Published var shouldRequestReview = false
+    private static let reviewRequestedKey = "sitwell.review.requested"
+
+    private func dailyGoalReached() {
+        guard !UserDefaults.standard.bool(forKey: Self.reviewRequestedKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.reviewRequestedKey)
+        shouldRequestReview = true
     }
 
     private func updateAnalytics(_ posture: AnalyticsPosture, dt: TimeInterval) {
@@ -1044,17 +1099,44 @@ final class AppStore: ObservableObject {
         var dailyLog: [String: DayRecord]?
     }
 
+    /// The save lives in a file, not UserDefaults. With Premium session traces the history
+    /// grows by hundreds of KB a day, and the old path JSON-encoded all of it and pushed it
+    /// through UserDefaults on the main thread every 10 seconds (a growing hitch and
+    /// battery cost). Value types are copied here on main; encoding and the atomic write
+    /// happen on a serial queue, so writes stay in order.
+    nonisolated private static let saveURL: URL = {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("sitwell-state-v1.json")
+    }()
+    nonisolated private static let saveQueue = DispatchQueue(label: "sitwell.save", qos: .utility)
+
     func save() {
         let snap = Snapshot(game: game, look: preferredLook,
                             displayName: displayName, hasOnboarded: hasOnboarded,
                             ownedIDs: nil, settings: settings, dailyLog: dailyLog)
-        if let data = try? JSONEncoder().encode(snap) {
-            UserDefaults.standard.set(data, forKey: persistenceKey)
+        let legacyKey = persistenceKey
+        Self.saveQueue.async {
+            guard let data = try? JSONEncoder().encode(snap) else { return }
+            do {
+                try data.write(to: Self.saveURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                // Once the file holds the state, drop the old UserDefaults copy.
+                if UserDefaults.standard.object(forKey: legacyKey) != nil {
+                    UserDefaults.standard.removeObject(forKey: legacyKey)
+                }
+            } catch {
+                // Disk full or similar: fall back to the old store so nothing is lost.
+                UserDefaults.standard.set(data, forKey: legacyKey)
+            }
         }
     }
 
     private func load() {
-        guard let data = UserDefaults.standard.data(forKey: persistenceKey) else { return }
+        // Prefer the newer of the two stores: the file, unless a failed file write left
+        // a fresher copy in UserDefaults (or this is the first launch after the move).
+        let fileData = try? Data(contentsOf: Self.saveURL)
+        let legacyData = UserDefaults.standard.data(forKey: persistenceKey)
+        guard let data = legacyData ?? fileData else { return }
         guard let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else {
             // Never let an undecodable save be silently destroyed: the 10s autosave would
             // overwrite it with defaults, turning a recoverable schema hiccup into permanent
@@ -1080,8 +1162,23 @@ final class AppStore: ObservableObject {
         }
         restoredSettings.dailyUprightGoalMinutes = DayRecord.dailyGoalMinutes
         settings = restoredSettings
-        dailyLog = snap.dailyLog ?? [:]
+        dailyLog = Self.compactingPastTraces(snap.dailyLog ?? [:])
 
         if refund > 0 { save() }   // the refunded pieces are gone from the save: once only
+    }
+
+    /// Sessions from earlier days are only ever drawn as a phone-width chart, so they don't
+    /// need the live two-second resolution (up to 1,800 points each). Thinning them once a
+    /// day is over keeps months of Premium history small without losing any session.
+    nonisolated static func compactingPastTraces(_ log: [String: DayRecord], today: Date = Date()) -> [String: DayRecord] {
+        let todayKey = DayKey.key(for: today)
+        var result = log
+        for (key, record) in log where key != todayKey {
+            guard record.headMotionSessions.contains(where: { $0.points.count > HeadMotionSession.archivedPointLimit }) else { continue }
+            var compacted = record
+            compacted.headMotionSessions = record.headMotionSessions.map { $0.archived() }
+            result[key] = compacted
+        }
+        return result
     }
 }

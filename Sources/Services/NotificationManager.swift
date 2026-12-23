@@ -187,10 +187,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         // nudge is felt as well as seen even when the app is backgrounded.
         if withSound { content.sound = .default }
 
-        let request = UNNotificationRequest(
-            identifier: UUID().uuidString, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        // One stable identifier: each reminder replaces the previous one instead of
+        // stacking a pile of identical "Posture check" banners in Notification Center.
+        deliverReplacingOldBanner(UNNotificationRequest(
+            identifier: Self.slouchNudgeID, content: content, trigger: nil))
     }
+
+    static let slouchNudgeID = "slouch-nudge"
 
     #if DEBUG
     /// Local-only notification used to verify the incoming-friend flow on a simulator or

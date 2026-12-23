@@ -29,17 +29,36 @@ final class CompanionTests: XCTestCase {
         XCTAssertEqual(OtterSprite.idleFrame(at: OtterSprite.idleCycle + 0.1), 0, "Loops")
     }
 
-    /// The three companions share the outfit-free frame contract: every state the view
-    /// asks for, at the same counts, plus a head crop.
+    func testOtterAndFoxUseEveryDrawingWithoutSpeedingUpTheActions() {
+        for species in [Species.otter, .fox] {
+            let avatar = Avatar(species: species)
+            XCTAssertEqual(OtterSprite.idleCount(species), 60)
+            for tick in 0...120 {
+                let time = Double(tick) / 20
+                XCTAssertEqual(OtterSprite.idleFrame(at: time, species: species), tick % 60)
+            }
+            XCTAssertEqual(OtterSprite.stretchCount(species), 46)
+            XCTAssertEqual(OtterSprite.stretchFrame(at: 0, species: species), 0)
+            XCTAssertEqual(OtterSprite.stretchFrame(at: OtterAction.stretch.duration, species: species), 45)
+            let names = (0..<48).map { OtterSprite.name(avatar, "Wake", $0) }
+            XCTAssertEqual(Set(names).count, 48)
+            for i in 0..<48 {
+                let elapsed = Double(i) * OtterAction.sleep.frameDuration
+                XCTAssertEqual(OtterAction.sleep.frameIndex(at: elapsed), 47 - i)
+            }
+        }
+    }
+
     func testEverySpeciesHasEveryFrame() {
         let bundle = Bundle(for: AppStore.self)
         for species in Species.allCases {
             let avatar = Avatar(species: species)
-            for (state, count) in [("Idle", OtterSprite.idleDurations.count), ("Walk", OtterSprite.walkFrames),
+            for (state, count) in [("Idle", OtterSprite.idleCount(species)),
+                                   ("Walk", OtterSprite.walkFrames * OtterSprite.samplesPerKey(species)),
                                    ("Posture", OtterSprite.postureFrames),
                                    ("Sleep", OtterSprite.sleepFrames),
                                    ("Wake", OtterAction.wake.frames),
-                                   ("Stretch", OtterAction.stretch.frames)] {
+                                   ("Stretch", OtterSprite.stretchCount(species))] {
                 for n in 0..<count {
                     XCTAssertNotNil(UIImage(named: OtterSprite.name(avatar, state, n), in: bundle, with: nil),
                                     "\(species) \(state) \(n)")
@@ -79,6 +98,20 @@ final class CompanionTests: XCTestCase {
         XCTAssertEqual(OtterAction.sleep.state, "Wake")
         XCTAssertTrue(OtterAction.sleep.playsInReverse)
         XCTAssertFalse(OtterAction.wake.playsInReverse)
+    }
+
+    func testWakeOffsetsMatchBothEndsOfTheTransition() {
+        for species in Species.allCases {
+            let last = OtterAction.wake.frames - 1
+            XCTAssertEqual(OtterSprite.wakeOffset(species, frame: last), 0)
+            XCTAssertEqual(OtterSprite.wakeOffset(species, frame: last + 1), 0)
+            for frame in 0...last {
+                let offset = OtterSprite.wakeOffset(species, frame: frame)
+                XCTAssertEqual(offset, OtterSprite.wakeOffset(species, frame: frame - frame % 3))
+                XCTAssertLessThan(abs(offset), 0.05)
+            }
+        }
+        XCTAssertEqual(OtterSprite.wakeOffset(.turtle, frame: 0), 16.0 / 360)
     }
 
     func testTurtleUsesItsAuthoredPostureAndReturnsFromTheCurrentLean() {

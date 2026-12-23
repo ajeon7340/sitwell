@@ -230,7 +230,7 @@ struct FriendsView: View {
                     .foregroundStyle(Theme.ink)
                 Text(away ? "Away" : (slouching ? "Needs a reset" : "Sitting tall"))
                     .font(Theme.rounded(.caption, .medium))
-                    .foregroundStyle(away ? Theme.subText : (slouching ? Theme.warn : Theme.green))
+                    .foregroundStyle(away ? Theme.subText : (slouching ? Theme.warnText : Theme.greenText))
             }
 
             Spacer(minLength: 6)

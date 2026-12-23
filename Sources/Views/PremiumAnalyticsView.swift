@@ -361,7 +361,7 @@ struct PremiumAnalyticsView: View {
                      ? "Tracking live"
                      : "\(savedSessionCount) session\(savedSessionCount == 1 ? "" : "s")")
                     .font(Theme.rounded(.caption2, .heavy))
-                    .foregroundStyle(Theme.green)
+                    .foregroundStyle(Theme.greenText)
             }
 
             if (hasPostureData || !sessions.isEmpty), let record {

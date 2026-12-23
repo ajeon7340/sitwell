@@ -33,6 +33,11 @@ enum Theme {
     static let danger = Color(hex: "B04F3E")
     /// Stars.
     static let coin = Color(hex: "B9822F")
+    /// Darker shades for small text (WCAG 4.5:1 on paper and card). The base colors
+    /// stay for icons, fills and bold headings, where 3:1 is enough.
+    static let greenText = Color(hex: "566F47")
+    static let coinText = Color(hex: "8C5A12")
+    static let warnText = Color(hex: "9A5236")
     static let coinLight = Color(hex: "F3E2C2")
     /// Friends accent color.
     static let friend = Color(hex: "5F7E98")

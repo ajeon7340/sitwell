@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-// The turtle, otter and fox share a canvas and foot anchor. The motion sheets in
-// SpeciesSprites are generated from the reference poses by tools/import_companion_motion.swift.
+// All three companions share a canvas. tools/companion-art/render.cjs draws the
+// otter and fox on the same ground line as the original turtle.
 
 // MARK: - Character
 
@@ -126,8 +126,8 @@ enum OtterSprite {
     static let aspect: CGFloat = 400.0 / 360.0          // width / height
     static let feetX: CGFloat = 232.0 / 400.0           // fraction of width
     static let soles: CGFloat = 352.0 / 360.0           // fraction of height
-    /// The authored, character-specific good-posture idle: 20 frames at 150 ms.
-    /// Every species uses the same timing and its own matching Idle0…Idle19 sheet.
+    /// The original turtle drawings set the length of each cycle. Fox and
+    /// otter have two additional drawings between consecutive keys.
     static let idleDurations: [Double] = Array(repeating: 0.15, count: 20)
     /// Sleeping uses each species' own curled-up Sleep sheet. Ping-ponging the authored
     /// frames avoids the visible snap from the last breathing drawing back to frame zero.
@@ -148,6 +148,37 @@ enum OtterSprite {
 
     static let postureFrames = 48
 
+    static func samplesPerKey(_ species: Species) -> Int {
+        species == .turtle ? 1 : 3
+    }
+
+    static func idleCount(_ species: Species) -> Int {
+        idleDurations.count * samplesPerKey(species)
+    }
+
+    static func stretchCount(_ species: Species) -> Int {
+        // Both ends of this non-looping gesture are neutral.
+        (OtterAction.stretch.frames - 1) * samplesPerKey(species) + 1
+    }
+
+    static func stretchFrame(at elapsed: TimeInterval, species: Species) -> Int {
+        let count = stretchCount(species)
+        let progress = max(0, elapsed) / OtterAction.stretch.duration
+        return min(count - 1, Int(progress * Double(count)))
+    }
+
+    // Fox and otter have ground contact baked into each of the 48 drawings.
+    // Turtle uses its original 16 drawings, each held for three ticks.
+    private static let turtleBaselines: [CGFloat] = [
+        319,319,319,319,321,324,325,329,340,343,343,344,350,350,350,335
+    ]
+
+    static func wakeOffset(_ species: Species, frame: Int) -> CGFloat {
+        guard species == .turtle, turtleBaselines.indices.contains(frame / 3),
+              let upright = turtleBaselines.last else { return 0 }
+        return (upright - turtleBaselines[frame / 3]) / 360
+    }
+
     static func postureFrame(afterWakeFrame frame: Int) -> Int {
         min(postureFrames - 1, (frame - (OtterAction.wake.frames - 1)) * 2)
     }
@@ -158,6 +189,7 @@ enum OtterSprite {
             if i >= OtterAction.wake.frames {
                 return name(avatar, "Posture", postureFrame(afterWakeFrame: i))
             }
+            if avatar.species != .turtle { return "\(prefix)CompanionWake\(i)" }
             return "\(prefix)Wake\(min(15, i / 3))"
         }
         if avatar.species == .otter, state == "Posture", i > 25 {
@@ -168,11 +200,8 @@ enum OtterSprite {
 
     private static let rasterCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
-        // Keep the complete active companion set resident: 48 posture frames, idle,
-        // stretch and wake/sleep.  At 80, prewarming Stretch after posture
-        // could evict a live posture frame; crossing that missing frame showed the
-        // asset-catalog placeholder for one refresh.  NSCache still evicts safely under
-        // real memory pressure.
+        // Bound residency while keeping posture (48), idle (60), and a
+        // full wake (48) or stretch (46) together for the active character.
         cache.countLimit = 176
         return cache
     }()
@@ -242,7 +271,7 @@ enum OtterSprite {
         postureWarmQueue.async {
             guard warmingStatePrefixes.insert(prefix).inserted else { return }
             defer { warmingStatePrefixes.remove(prefix) }
-            for i in 0..<idleDurations.count {
+            for i in 0..<idleCount(avatar.species) {
                 let name = name(avatar, "Idle", i)
                 _ = cachedRaster(named: name)
             }
@@ -256,25 +285,23 @@ enum OtterSprite {
         postureWarmQueue.async {
             guard warmingStatePrefixes.insert(prefix).inserted else { return }
             defer { warmingStatePrefixes.remove(prefix) }
-            for i in 0..<action.frames {
+            let count = action == .stretch ? stretchCount(avatar.species) : action.frames
+            for i in 0..<count {
                 let name = name(avatar, action.state, i)
                 _ = cachedRaster(named: name)
             }
         }
     }
 
-    static func idleFrame(at t: TimeInterval) -> Int {
-        var r = t.truncatingRemainder(dividingBy: idleCycle)
-        for (i, d) in idleDurations.enumerated() {
-            if r < d { return i }
-            r -= d
-        }
-        return 0
+    static func idleFrame(at t: TimeInterval, species: Species = .turtle) -> Int {
+        let count = idleCount(species)
+        let elapsed = max(0, t) + 0.000_001
+        return Int(elapsed * Double(count) / idleCycle) % count
     }
 
     static func sleepFrame(at t: TimeInterval) -> Int {
         let cycle = Double(sleepSequence.count) * sleepFrameDuration
-        let position = t.truncatingRemainder(dividingBy: cycle)
+        let position = (max(0, t) + 0.000_001).truncatingRemainder(dividingBy: cycle)
         let index = min(sleepSequence.count - 1, max(0, Int(position / sleepFrameDuration)))
         return sleepSequence[index]
     }
@@ -282,7 +309,7 @@ enum OtterSprite {
 
 // MARK: - View
 
-/// Your companion, drawn from its sprite frames: a species-specific idle, a six-frame walk,
+/// Your companion, drawn from its sprite frames: a species-specific idle, a walk,
 /// a curled sleeping breath loop, a continuously blended forward-head progression, and a
 /// recovery stretch. Fills a 400:360 frame; feet at `OtterSprite.feetX` / `.soles`.
 struct OtterView: View {
@@ -305,30 +332,34 @@ struct OtterView: View {
     var body: some View {
         Group {
             if walking {
-                TimelineView(.periodic(from: .now, by: 1 / OtterSprite.walkFPS)) { ctx in
-                    let i = Int(ctx.date.timeIntervalSinceReferenceDate * OtterSprite.walkFPS) % OtterSprite.walkFrames
+                let samples = OtterSprite.samplesPerKey(avatar.species)
+                let fps = OtterSprite.walkFPS * Double(samples)
+                TimelineView(.periodic(from: .now, by: 1 / fps)) { ctx in
+                    let i = Int(ctx.date.timeIntervalSinceReferenceDate * fps) % (OtterSprite.walkFrames * samples)
                     frame(OtterSprite.name(avatar, "Walk", i))
                 }
             } else if action == .stretch, blinks {
                 recoveryStretch
             } else if let action, blinks {
-                TimelineView(.animation(minimumInterval: action.frameDuration)) { ctx in
+                TimelineView(.periodic(from: actionStart, by: action.frameDuration)) { ctx in
                     // Clamp at the final drawing instead of wrapping to frame zero
                     // if the cleanup task lands a rendering tick late.
                     let i = action.frameIndex(at: ctx.date.timeIntervalSince(actionStart))
-                    frame(OtterSprite.name(avatar, action.state, i))
+                    frame(OtterSprite.name(avatar, action.state, i),
+                          offset: OtterSprite.wakeOffset(avatar.species, frame: i))
                 }
             } else if case .upright = pose, blinks {
                 neutralIdle
             } else if case .resting = pose, blinks {
                 TimelineView(.periodic(from: sleepStart, by: OtterSprite.sleepFrameDuration)) { ctx in
                     let elapsed = max(0, ctx.date.timeIntervalSince(sleepStart))
-                    frame(OtterSprite.name(avatar, "Sleep", OtterSprite.sleepFrame(at: elapsed)))
+                    frame(OtterSprite.name(avatar, "Sleep", OtterSprite.sleepFrame(at: elapsed)),
+                          offset: OtterSprite.wakeOffset(avatar.species, frame: 0))
                 }
             } else if pose.isSlouching {
                 postureFrames
             } else {
-                frame(staticFrame)
+                frame(staticFrame, offset: pose == .resting ? OtterSprite.wakeOffset(avatar.species, frame: 0) : 0)
             }
         }
         .rotationEffect(.degrees(leanDegrees), anchor: UnitPoint(x: OtterSprite.feetX, y: OtterSprite.soles))
@@ -341,8 +372,8 @@ struct OtterView: View {
         .aspectRatio(OtterSprite.aspect, contentMode: .fit)
         .accessibilityHidden(true)
         .task(id: avatar.species) {
-            OtterSprite.warmPostureFrames(for: avatar)
             OtterSprite.warmIdleFrames(for: avatar)
+            OtterSprite.warmPostureFrames(for: avatar)
         }
         .onChange(of: pose) { _, newPose in
             if case .upright = newPose { neutralIdleStart = .now }
@@ -352,9 +383,12 @@ struct OtterView: View {
             // Start the idle loop after Wake finishes. Otherwise the hidden idle timer
             // advances under the wake drawing and can reveal a mid-loop frame at the
             // exact moment the companion should settle into Idle0.
+            if newAction == .stretch {
+                OtterSprite.warmActionFrames(for: avatar, action: .stretch)
+            }
             if newAction == .wake {
                 neutralIdleStart = actionStart.addingTimeInterval(OtterAction.wake.duration)
-            } else if oldAction == .wake, newAction == nil {
+            } else if oldAction == .wake || oldAction == .stretch, newAction == nil {
                 neutralIdleStart = .now
             } else if oldAction == .sleep, newAction == nil {
                 sleepStart = .now
@@ -397,7 +431,7 @@ struct OtterView: View {
     private var neutralIdle: some View {
         TimelineView(.periodic(from: neutralIdleStart, by: 1 / 20)) { context in
             let elapsed = max(0, context.date.timeIntervalSince(neutralIdleStart))
-            frame(OtterSprite.name(avatar, "Idle", OtterSprite.idleFrame(at: elapsed)))
+            frame(OtterSprite.name(avatar, "Idle", OtterSprite.idleFrame(at: elapsed, species: avatar.species)))
         }
     }
 
@@ -422,19 +456,21 @@ struct OtterView: View {
                 postureFrame(progress: recoveryStartProgress * (1 - t))
             } else {
                 let stretchElapsed = elapsed - settleDuration
-                let index = min(OtterAction.stretch.frames - 1,
-                                max(0, Int(stretchElapsed / OtterAction.stretch.frameDuration)))
+                let index = OtterSprite.stretchFrame(at: stretchElapsed, species: avatar.species)
                 frame(OtterSprite.name(avatar, OtterAction.stretch.state, index))
             }
         }
     }
 
-    private func frame(_ name: String) -> some View {
+    private func frame(_ name: String, offset: CGFloat = 0) -> some View {
         // Keep one UIKit image layer alive while its contents change.  A SwiftUI Image
         // swap can briefly create a transparent replacement layer even with decoded
         // assets; that was the remaining one-frame flash around the 10° pose boundary.
         SpriteRasterView(image: OtterSprite.cachedRaster(named: name))
             .aspectRatio(OtterSprite.aspect, contentMode: .fit)
+            .visualEffect { content, geometry in
+                content.offset(y: geometry.size.height * offset)
+            }
     }
 }
 
