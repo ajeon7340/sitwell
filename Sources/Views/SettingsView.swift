@@ -65,7 +65,13 @@ struct SettingsView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .tint(companionTint)
-            .onAppear { nameDraft = store.game.companionName }
+            .onAppear {
+                nameDraft = store.game.companionName
+                #if DEBUG
+                // SC_SHEET=premium opens the Premium plans, for screenshots.
+                if ProcessInfo.processInfo.environment["SC_SHEET"] == "premium" { showPremium = true }
+                #endif
+            }
             .onChange(of: store.game.companionName) { previous, name in
                 if nameDraft == previous || !nameFocused { nameDraft = name }
             }
