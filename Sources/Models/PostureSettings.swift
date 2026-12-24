@@ -1,7 +1,49 @@
 import Foundation
 
+/// Calm, real-time synthesized ambient soundscapes that also allow iOS to keep
+/// AirPods posture tracking active in the background when enabled by the user.
+enum FocusSoundKind: String, Codable, CaseIterable, Identifiable {
+    case brownNoise
+    case softRain
+    case meadowBreeze
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .brownNoise: return "Brown Noise"
+        case .softRain: return "Soft Rain"
+        case .meadowBreeze: return "Meadow Breeze"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .brownNoise: return "Warm, low hum"
+        case .softRain: return "Gentle rainfall"
+        case .meadowBreeze: return "Soft swaying air"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .brownNoise: return "waveform"
+        case .softRain: return "cloud.rain.fill"
+        case .meadowBreeze: return "wind"
+        }
+    }
+}
+
 /// User-tunable detection and sharing parameters. Defaults: threshold 15°, hold 5s, quiet 5s.
 struct PostureSettings: Codable, Equatable {
+    /// Minimum audible volume when Focus Sound is active (never silent audio).
+    static let minFocusSoundVolume: Double = 0.10
+    static let maxFocusSoundVolume: Double = 1.0
+
+    static func clampedFocusSoundVolume(_ value: Double) -> Double {
+        min(maxFocusSoundVolume, max(minFocusSoundVolume, value))
+    }
+
     /// X — tilt past baseline (degrees) that counts as slouching (forward OR sideways).
     var thresholdDegrees: Double = 15
     /// Y — how long the slouch must be held continuously before alerting (0–60s).
@@ -18,6 +60,18 @@ struct PostureSettings: Codable, Equatable {
     var notificationsEnabled: Bool = true
     /// "Session started" / "Session ended" notices when AirPods go in and out.
     var sessionNotices: Bool = true
+
+    // MARK: Focus Sound (optional ambient audio enabling background tracking)
+
+    /// User-controlled Focus Sound playback during active posture sessions.
+    /// Off by default so Sitwell remains foreground-only until the user opts in.
+    var focusSoundEnabled: Bool = false
+    var focusSoundKind: FocusSoundKind = .brownNoise
+    var focusSoundVolume: Double = 0.35
+    /// Allows Focus Sound to play quietly alongside music, podcasts, or calls.
+    var focusSoundMixWithOthers: Bool = true
+    /// Plays a gentle synthesized audio chime through the active session when slouching.
+    var focusSoundPostureChime: Bool = true
 
     // MARK: Friends
 
@@ -47,6 +101,12 @@ struct PostureSettings: Codable, Equatable {
         alertBanner = try c.decodeIfPresent(Bool.self, forKey: .alertBanner) ?? d.alertBanner
         notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? d.notificationsEnabled
         sessionNotices = try c.decodeIfPresent(Bool.self, forKey: .sessionNotices) ?? d.sessionNotices
+        focusSoundEnabled = try c.decodeIfPresent(Bool.self, forKey: .focusSoundEnabled) ?? d.focusSoundEnabled
+        focusSoundKind = try c.decodeIfPresent(FocusSoundKind.self, forKey: .focusSoundKind) ?? d.focusSoundKind
+        let decodedVolume = try c.decodeIfPresent(Double.self, forKey: .focusSoundVolume) ?? d.focusSoundVolume
+        focusSoundVolume = Self.clampedFocusSoundVolume(decodedVolume)
+        focusSoundMixWithOthers = try c.decodeIfPresent(Bool.self, forKey: .focusSoundMixWithOthers) ?? d.focusSoundMixWithOthers
+        focusSoundPostureChime = try c.decodeIfPresent(Bool.self, forKey: .focusSoundPostureChime) ?? d.focusSoundPostureChime
         shareSlouchAlerts = try c.decodeIfPresent(Bool.self, forKey: .shareSlouchAlerts) ?? d.shareSlouchAlerts
         friendAlertMinutes = try c.decodeIfPresent(Double.self, forKey: .friendAlertMinutes) ?? d.friendAlertMinutes
         shareLiveStatus = try c.decodeIfPresent(Bool.self, forKey: .shareLiveStatus) ?? d.shareLiveStatus

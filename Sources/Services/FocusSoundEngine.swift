@@ -1,0 +1,464 @@
+import AVFAudio
+import Foundation
+import os
+
+/// Pure, allocation-free DSP synthesizer for Focus Sound ambient soundscapes and the
+/// gentle posture chime. Shared across real-time audio rendering and unit tests.
+final class FocusSoundSynthesizer {
+    struct Parameters: Equatable {
+        var kind: FocusSoundKind = .brownNoise
+        var volume: Double = 0.35
+    }
+
+    private struct ChannelState {
+        var rng: UInt64
+        var brown: Float = 0
+        var lowPass: Float = 0
+        var pink0: Float = 0
+        var pink1: Float = 0
+        var pink2: Float = 0
+        var dropEnergy: Float = 0
+        var dropPhase: Float = 0
+        var dropFreq: Float = 1_400
+        var lfoPhase: Float
+
+        mutating func nextWhite() -> Float {
+            // Fast xorshift64* PRNG: deterministic, zero allocation, real-time safe.
+            rng ^= rng >> 12
+            rng ^= rng << 25
+            rng ^= rng >> 27
+            let value = rng &* 2_685_821_657_736_338_717
+            let unit = Float(value >> 40) / Float(1 << 24)
+            return unit * 2 - 1
+        }
+    }
+
+    private var lock = os_unfair_lock()
+    private var targetParameters = Parameters()
+    private var chimeTriggerRequested = false
+
+    // Render-thread-only DSP state (accessed sequentially inside the audio callback).
+    private var left = ChannelState(rng: 0x517_C0DE_1234_5678, lfoPhase: 0.0)
+    private var right = ChannelState(rng: 0x9E3_779B_97F4_A7C1, lfoPhase: 1.8)
+    private var smoothedGain: Float = 0
+    private var chimeRemainingSamples: Int = 0
+    private var chimeElapsedSamples: Int = 0
+    private var chimeTotalSamples: Int = 0
+    private var chimePhase1: Float = 0
+    private var chimePhase2: Float = 0
+
+    init(kind: FocusSoundKind = .brownNoise, volume: Double = 0.35) {
+        targetParameters = Parameters(
+            kind: kind,
+            volume: PostureSettings.clampedFocusSoundVolume(volume)
+        )
+    }
+
+    func update(kind: FocusSoundKind, volume: Double) {
+        let clamped = PostureSettings.clampedFocusSoundVolume(volume)
+        os_unfair_lock_lock(&lock)
+        targetParameters = Parameters(kind: kind, volume: clamped)
+        os_unfair_lock_unlock(&lock)
+    }
+
+    func triggerPostureChime() {
+        os_unfair_lock_lock(&lock)
+        chimeTriggerRequested = true
+        os_unfair_lock_unlock(&lock)
+    }
+
+    func resetFadeIn() {
+        smoothedGain = 0
+        chimeRemainingSamples = 0
+        chimeElapsedSamples = 0
+    }
+
+    /// Renders `frameCount` frames into mono or stereo float buffers.
+    func render(sampleRate: Double, frameCount: Int, leftBuffer: UnsafeMutablePointer<Float>,
+                rightBuffer: UnsafeMutablePointer<Float>?) {
+        guard frameCount > 0, sampleRate > 0 else { return }
+
+        os_unfair_lock_lock(&lock)
+        let params = targetParameters
+        let startChime = chimeTriggerRequested
+        chimeTriggerRequested = false
+        os_unfair_lock_unlock(&lock)
+
+        let sr = Float(sampleRate)
+        if startChime {
+            chimeTotalSamples = max(1, Int(sr * 0.44))
+            chimeRemainingSamples = chimeTotalSamples
+            chimeElapsedSamples = 0
+            chimePhase1 = 0
+            chimePhase2 = 0
+        }
+
+        // Perceptual volume curve with an audible minimum floor so Focus Sound is
+        // always genuine ambient audio while active.
+        let normalized = Float(PostureSettings.clampedFocusSoundVolume(params.volume))
+        let targetGain = 0.035 + powf(normalized, 1.55) * 0.24
+        let gainSlew = min(1, 1.0 / max(1, sr * 0.18))   // ~180 ms click-free fade
+
+        for frame in 0..<frameCount {
+            smoothedGain += (targetGain - smoothedGain) * gainSlew
+
+            let sampleL = nextAmbientSample(state: &left, kind: params.kind, sampleRate: sr, lfoRate: 0.11)
+            let sampleR = nextAmbientSample(state: &right, kind: params.kind, sampleRate: sr, lfoRate: 0.15)
+            let chime = nextChimeSample(sampleRate: sr, ambientGain: smoothedGain)
+
+            let outL = tanhf(sampleL * smoothedGain + chime)
+            leftBuffer[frame] = outL
+            if let rightBuffer {
+                let outR = tanhf(sampleR * smoothedGain + chime)
+                rightBuffer[frame] = outR
+            }
+        }
+    }
+
+    private func nextAmbientSample(state: inout ChannelState, kind: FocusSoundKind,
+                                   sampleRate: Float, lfoRate: Float) -> Float {
+        let white = state.nextWhite()
+        switch kind {
+        case .brownNoise:
+            // Leaky integrator + warm one-pole smoothing for deep, non-fatiguing brown noise.
+            state.brown = (state.brown + 0.025 * white) / 1.025
+            state.lowPass += (state.brown - state.lowPass) * 0.10
+            return state.lowPass * 2.4
+
+        case .softRain:
+            // 3-stage pink approximation + gentle raindrop shimmer impulses.
+            state.pink0 = 0.997 * state.pink0 + white * 0.029
+            state.pink1 = 0.985 * state.pink1 + white * 0.032
+            state.pink2 = 0.950 * state.pink2 + white * 0.048
+            let pink = state.pink0 + state.pink1 + state.pink2 + white * 0.028
+            state.lowPass += (pink - state.lowPass) * 0.24
+
+            if state.dropEnergy < 0.001, abs(white) > 0.9992 {
+                state.dropEnergy = 0.18
+                state.dropFreq = 1_150 + abs(state.pink1) * 1_600
+                state.dropPhase = 0
+            }
+            var drop: Float = 0
+            if state.dropEnergy > 0.0005 {
+                state.dropPhase += 2 * .pi * state.dropFreq / sampleRate
+                if state.dropPhase > 2 * .pi { state.dropPhase -= 2 * .pi }
+                drop = sinf(state.dropPhase) * state.dropEnergy
+                state.dropEnergy *= 0.993
+            }
+            return state.lowPass * 1.45 + drop * 0.65
+
+        case .meadowBreeze:
+            // Slow organic LFO sweeping both filter warmth and gentle air swell.
+            state.lfoPhase += 2 * .pi * lfoRate / sampleRate
+            if state.lfoPhase > 2 * .pi { state.lfoPhase -= 2 * .pi }
+            let swell = 0.5 + 0.5 * sinf(state.lfoPhase)
+            state.brown = (state.brown + 0.04 * white) / 1.04
+            let cutoff = 0.025 + swell * 0.065
+            state.lowPass += (state.brown - state.lowPass) * cutoff
+            return state.lowPass * (1.7 + swell * 1.1)
+        }
+    }
+
+    /// Warm two-note ascending chime (A4 -> E5) that feels like a calm posture reminder.
+    private func nextChimeSample(sampleRate: Float, ambientGain: Float) -> Float {
+        guard chimeRemainingSamples > 0, chimeTotalSamples > 0 else { return 0 }
+        let t = Float(chimeElapsedSamples) / sampleRate
+        chimeElapsedSamples += 1
+        chimeRemainingSamples -= 1
+
+        let splitTime: Float = 0.15
+        let chimeLevel = max(0.16, min(0.32, ambientGain * 1.35))
+
+        var value: Float = 0
+        // Note 1: A4 (440 Hz)
+        if t < 0.30 {
+            let env = min(1, t / 0.015) * expf(-t * 11.5)
+            chimePhase1 += 2 * .pi * 440.0 / sampleRate
+            value += (sinf(chimePhase1) + 0.12 * sinf(chimePhase1 * 2)) * env
+        }
+        // Note 2: E5 (659.25 Hz)
+        if t >= splitTime {
+            let localT = t - splitTime
+            let env = min(1, localT / 0.015) * expf(-localT * 9.5)
+            chimePhase2 += 2 * .pi * 659.25 / sampleRate
+            value += (sinf(chimePhase2) + 0.10 * sinf(chimePhase2 * 2)) * env
+        }
+        return value * chimeLevel
+    }
+}
+
+/// Manages real-time Focus Sound playback via `AVAudioEngine` and `AVAudioSession` so users
+/// can listen to calm ambient audio while keeping AirPods posture tracking active in the
+/// background and when the screen locks.
+@MainActor
+final class FocusSoundEngine: ObservableObject {
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isInterrupted = false
+    @Published private(set) var lastError: String?
+
+    /// Invoked when the active audio output route drops (e.g. AirPods pulled out) so we
+    /// never unexpectedly blast ambient sound through the iPhone speaker.
+    var onOutputRouteDropped: (() -> Void)?
+
+    private var engine = AVAudioEngine()
+    private var sourceNode: AVAudioSourceNode?
+    private let synthesizer = FocusSoundSynthesizer()
+
+    private var wantsPlayback = false
+    private var hasActivatedSession = false
+    private var activeKind: FocusSoundKind = .brownNoise
+    private var activeVolume: Double = 0.35
+    private var activeMixWithOthers = true
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        registerObservers()
+    }
+
+    deinit {
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        engine.stop()
+    }
+
+    func start(kind: FocusSoundKind, volume: Double, mixWithOthers: Bool) {
+        let clampedVolume = PostureSettings.clampedFocusSoundVolume(volume)
+        activeKind = kind
+        activeVolume = clampedVolume
+        activeMixWithOthers = mixWithOthers
+        wantsPlayback = true
+        synthesizer.update(kind: kind, volume: clampedVolume)
+
+        if isPlaying {
+            configureAudioSession(mixWithOthers: mixWithOthers)
+            return
+        }
+
+        synthesizer.resetFadeIn()
+        startEngineIfNeeded()
+    }
+
+    func update(kind: FocusSoundKind, volume: Double, mixWithOthers: Bool) {
+        let clampedVolume = PostureSettings.clampedFocusSoundVolume(volume)
+        let mixChanged = mixWithOthers != activeMixWithOthers
+        activeKind = kind
+        activeVolume = clampedVolume
+        activeMixWithOthers = mixWithOthers
+        synthesizer.update(kind: kind, volume: clampedVolume)
+
+        guard wantsPlayback else { return }
+        if mixChanged {
+            configureAudioSession(mixWithOthers: mixWithOthers)
+        }
+        if !isPlaying && !isInterrupted {
+            startEngineIfNeeded()
+        }
+    }
+
+    func stop() {
+        wantsPlayback = false
+        isInterrupted = false
+        teardownEngine(deactivateSession: true)
+    }
+
+    func resumeIfNeeded() {
+        guard wantsPlayback, !isPlaying else { return }
+        isInterrupted = false
+        startEngineIfNeeded()
+    }
+
+    @discardableResult
+    func playPostureChime() -> Bool {
+        guard isPlaying else { return false }
+        synthesizer.triggerPostureChime()
+        return true
+    }
+
+    // MARK: - AVAudioSession / AVAudioEngine lifecycle
+
+    @discardableResult
+    private func configureAudioSession(mixWithOthers: Bool) -> Bool {
+        let session = AVAudioSession.sharedInstance()
+        let options: AVAudioSession.CategoryOptions = mixWithOthers ? [.mixWithOthers] : []
+        do {
+            try session.setCategory(.playback, mode: .default, options: options)
+            try session.setActive(true)
+            hasActivatedSession = true
+            lastError = nil
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    private func startEngineIfNeeded() {
+        guard configureAudioSession(mixWithOthers: activeMixWithOthers) else {
+            isPlaying = false
+            return
+        }
+
+        rebuildGraphIfNeeded()
+
+        do {
+            if !engine.isRunning {
+                engine.prepare()
+                try engine.start()
+            }
+            isPlaying = true
+            isInterrupted = false
+            lastError = nil
+        } catch {
+            isPlaying = false
+            lastError = error.localizedDescription
+        }
+    }
+
+    private func rebuildGraphIfNeeded() {
+        if let existing = sourceNode {
+            engine.detach(existing)
+            sourceNode = nil
+        }
+
+        let hardwareFormat = engine.outputNode.outputFormat(forBus: 0)
+        let sampleRate = hardwareFormat.sampleRate > 0 ? hardwareFormat.sampleRate : 44_100
+        let channels: AVAudioChannelCount = hardwareFormat.channelCount >= 2 ? 2 : 1
+        guard let renderFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: channels) else {
+            return
+        }
+
+        let synth = synthesizer
+        let node = AVAudioSourceNode(format: renderFormat) { _, _, frameCount, audioBufferList -> OSStatus in
+            let buffers = UnsafeMutableAudioBufferListPointer(audioBufferList)
+            guard let leftPtr = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else {
+                return noErr
+            }
+            let rightPtr: UnsafeMutablePointer<Float>? = buffers.count > 1
+                ? buffers[1].mData?.assumingMemoryBound(to: Float.self)
+                : nil
+            synth.render(sampleRate: sampleRate, frameCount: Int(frameCount),
+                         leftBuffer: leftPtr, rightBuffer: rightPtr)
+            return noErr
+        }
+
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: renderFormat)
+        engine.mainMixerNode.outputVolume = 1.0
+        sourceNode = node
+    }
+
+    private func teardownEngine(deactivateSession: Bool) {
+        if engine.isRunning {
+            engine.stop()
+        }
+        if let existing = sourceNode {
+            engine.detach(existing)
+            sourceNode = nil
+        }
+        isPlaying = false
+        if deactivateSession && hasActivatedSession {
+            hasActivatedSession = false
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    // MARK: - System audio notifications
+
+    private func registerObservers() {
+        let center = NotificationCenter.default
+
+        observers.append(
+            center.addObserver(forName: AVAudioSession.interruptionNotification,
+                               object: nil, queue: .main) { [weak self] note in
+                Task { @MainActor in self?.handleInterruption(note) }
+            }
+        )
+
+        observers.append(
+            center.addObserver(forName: AVAudioSession.routeChangeNotification,
+                               object: nil, queue: .main) { [weak self] note in
+                Task { @MainActor in self?.handleRouteChange(note) }
+            }
+        )
+
+        observers.append(
+            center.addObserver(forName: .AVAudioEngineConfigurationChange,
+                               object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handleConfigurationChange() }
+            }
+        )
+
+        observers.append(
+            center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification,
+                               object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handleMediaServicesReset() }
+            }
+        )
+    }
+
+    private func handleInterruption(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+
+        switch type {
+        case .began:
+            if wantsPlayback {
+                engine.pause()
+                isPlaying = false
+                isInterrupted = true
+            }
+        case .ended:
+            guard wantsPlayback else {
+                isInterrupted = false
+                return
+            }
+            let rawOptions = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
+            if options.contains(.shouldResume) {
+                synthesizer.resetFadeIn()
+                startEngineIfNeeded()
+            } else {
+                isInterrupted = false
+                isPlaying = false
+            }
+        @unknown default:
+            break
+        }
+    }
+
+    private func handleRouteChange(_ notification: Notification) {
+        guard wantsPlayback,
+              let rawReason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?.uintValue,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason) else { return }
+
+        switch reason {
+        case .oldDeviceUnavailable:
+            // Headphones disconnected: stop ambient audio immediately so sound doesn't
+            // unexpectedly play from the iPhone speaker.
+            teardownEngine(deactivateSession: true)
+            wantsPlayback = false
+            onOutputRouteDropped?()
+        case .newDeviceAvailable, .categoryChange:
+            if !isInterrupted {
+                startEngineIfNeeded()
+            }
+        default:
+            break
+        }
+    }
+
+    private func handleConfigurationChange() {
+        guard wantsPlayback, !isInterrupted else { return }
+        startEngineIfNeeded()
+    }
+
+    private func handleMediaServicesReset() {
+        teardownEngine(deactivateSession: false)
+        engine = AVAudioEngine()
+        if wantsPlayback && !isInterrupted {
+            startEngineIfNeeded()
+        }
+    }
+}

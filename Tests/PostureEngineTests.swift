@@ -169,13 +169,15 @@ extension PostureEngineTests {
         original.alertSound = false
         original.sustainedSeconds = 7
         var expected = original
-        expected.thresholdDegrees = 8
+        expected.thresholdDegrees = 15
         expected.cooldownSeconds = 30
         XCTAssertEqual(OnboardingNudges().applying(to: original), expected)
+        XCTAssertEqual(OnboardingNudges().angle, .almostTurtle)
+        XCTAssertTrue(OnboardingNudges.Angle.almostTurtle.isRecommended)
     }
 
     func testOnboardingNudgesUseSelectedAngleAndRepeatInterval() {
-        let angles: [(OnboardingNudges.Angle, Double)] = [(.human, 8), (.almostTurtle, 19), (.turtle, 30)]
+        let angles: [(OnboardingNudges.Angle, Double)] = [(.human, 8), (.almostTurtle, 15), (.turtle, 30)]
         let intervals: [(OnboardingNudges.Frequency, Double)] = [(.grandma, 60), (.partner, 30), (.mom, 5)]
         for (angle, threshold) in angles {
             for (frequency, interval) in intervals {

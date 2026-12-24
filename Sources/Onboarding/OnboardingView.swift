@@ -12,7 +12,7 @@ struct OnboardingView: View {
     @State private var wakeStart: Date?
 
     private enum Step {
-        case access, wake, name, nudges
+        case access, wake, name, nudges, posture
 
         var title: String {
             switch self {
@@ -20,6 +20,7 @@ struct OnboardingView: View {
             case .wake: "Meet your turtle"
             case .name: "Name your turtle"
             case .nudges: "Set your reminders"
+            case .posture: "Set your upright posture"
             }
         }
 
@@ -28,7 +29,8 @@ struct OnboardingView: View {
             case .access: "Connect your AirPods and choose what to allow."
             case .wake: "Your turtle moves with you. Sit tall to help it stand up straight."
             case .name: "Pick a nickname or keep Moss. You can change it in Settings."
-            case .nudges: "Choose how far you lean before a nudge and how often it repeats."
+            case .nudges: "Choose how far you lean before a reminder and how often it repeats."
+            case .posture: "Sitwell measures leaning from your own upright baseline. Sit comfortably tall and look ahead."
             }
         }
     }
@@ -38,12 +40,20 @@ struct OnboardingView: View {
         access.isReady(notifications: store.notificationsAuthorized)
     }
     private var canAdvance: Bool { step != .access || accessReady }
+    private var canStartGuidedBaseline: Bool {
+        #if targetEnvironment(simulator)
+        return true
+        #else
+        return access.motion == .authorized && access.bluetoothDevice != nil
+        #endif
+    }
     private var stepNumber: Int {
         switch step {
         case .access: 1
         case .wake: 2
         case .name: 3
         case .nudges: 4
+        case .posture: 5
         }
     }
 
@@ -71,6 +81,8 @@ struct OnboardingView: View {
                                     nameField.id("nickname")
                                 case .nudges:
                                     nudgeSettings
+                                case .posture:
+                                    postureChecklist
                                 }
                             }
                             .padding(.vertical, compact ? 6 : 14)
@@ -85,15 +97,25 @@ struct OnboardingView: View {
                         .transition(.opacity)
                     }
                 }
-                Button(action: advance) {
-                    Text(step == .nudges ? "Start using Sitwell" : step == .wake ? "Name my turtle" : "Continue")
-                        .font(Theme.display(.headline))
-                        .foregroundStyle(canAdvance ? Theme.card : Theme.subText)
-                        .padding(.vertical, 12)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(canAdvance ? Theme.ink : Theme.ink.opacity(0.09), in: tile)
+                VStack(spacing: 6) {
+                    Button(action: advance) {
+                        Text(primaryButtonTitle)
+                            .font(Theme.display(.headline))
+                            .foregroundStyle(canAdvance ? Theme.card : Theme.subText)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(canAdvance ? Theme.ink : Theme.ink.opacity(0.09), in: tile)
+                    }
+                    .disabled(!canAdvance)
+                    if step == .posture && canStartGuidedBaseline {
+                        Button("Skip baseline for now") {
+                            finishOnboarding(promptInitialCalibration: false)
+                        }
+                        .font(Theme.rounded(.subheadline, .semibold))
+                        .foregroundStyle(Theme.subText)
+                        .frame(minHeight: 38)
+                    }
                 }
-                .disabled(!canAdvance)
                 .padding(.top, 12)
             }
             .padding(.horizontal, geometry.size.width < 390 ? 18 : 24)
@@ -104,19 +126,32 @@ struct OnboardingView: View {
         .foregroundStyle(Theme.ink)
         .background(Theme.paper.ignoresSafeArea())
         .buttonStyle(OnboardingButtonStyle())
-        #if DEBUG
         .task {
+            await store.refreshNotificationState()
+            access = .current
+            #if DEBUG
             switch ProcessInfo.processInfo.environment["SC_ONBOARD"] {
             case "wake": go(.wake)
             case "name", "companion", "otter": step = .name
             case "threshold", "nudges": name = "Alex"; step = .nudges
+            case "posture", "baseline": name = "Alex"; step = .posture
             default: break
             }
+            #endif
         }
-        #endif
     }
 
     private var tile: RoundedRectangle { RoundedRectangle(cornerRadius: 16, style: .continuous) }
+
+    private var primaryButtonTitle: String {
+        switch step {
+        case .access: "Continue"
+        case .wake: "Name my turtle"
+        case .name: "Continue"
+        case .nudges: "Continue"
+        case .posture: canStartGuidedBaseline ? "Sit tall & set upright" : "Start using Sitwell"
+        }
+    }
 
     private func advance() {
         switch step {
@@ -126,10 +161,17 @@ struct OnboardingView: View {
         case .wake: go(.name)
         case .name: go(.nudges)
         case .nudges:
-            store.notificationsDeclined = store.notificationsAuthorized != true
-            store.updateSettings(nudges.applying(to: store.settings))
-            store.completeOnboarding(name: trimmedName)
+            access = .current
+            go(.posture)
+        case .posture:
+            finishOnboarding(promptInitialCalibration: canStartGuidedBaseline)
         }
+    }
+
+    private func finishOnboarding(promptInitialCalibration: Bool) {
+        store.notificationsDeclined = store.notificationsAuthorized != true
+        store.updateSettings(nudges.applying(to: store.settings))
+        store.completeOnboarding(name: trimmedName, promptInitialCalibration: promptInitialCalibration)
     }
 
     private func go(_ next: Step) {
@@ -142,7 +184,13 @@ struct OnboardingView: View {
         HStack(spacing: 8) {
             if step != .access {
                 Button {
-                    go(step == .nudges ? .name : step == .name ? .wake : .access)
+                    let previous: Step = switch step {
+                    case .posture: .nudges
+                    case .nudges: .name
+                    case .name: .wake
+                    case .wake, .access: .access
+                    }
+                    go(previous)
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.body.weight(.semibold))
@@ -154,14 +202,14 @@ struct OnboardingView: View {
                 Color.clear.frame(width: 52, height: 44)
             }
             HStack(spacing: 5) {
-                ForEach(1...4, id: \.self) { index in
+                ForEach(1...5, id: \.self) { index in
                     Capsule().fill(index <= stepNumber ? Theme.green : Theme.ink.opacity(0.12))
                         .frame(height: 6)
                 }
             }
             .frame(maxWidth: 222)
             .accessibilityElement()
-            .accessibilityLabel("Step \(stepNumber) of 4")
+            .accessibilityLabel("Step \(stepNumber) of 5")
             if step == .access && !accessReady {
                 Button { go(.wake) } label: {
                     Text("Skip").font(Theme.rounded(.subheadline, .semibold))
@@ -195,7 +243,12 @@ struct OnboardingView: View {
     @ViewBuilder
     private func illustration(height: CGFloat, width: CGFloat) -> some View {
         let maximum = min(width * 0.90, 310)
-        let reserved: CGFloat = step == .access ? 350 : step == .nudges ? 363 : 225
+        let reserved: CGFloat = switch step {
+        case .access: 350
+        case .nudges: 386
+        case .posture: 350
+        case .wake, .name: 225
+        }
         let side = min(maximum, max(126, height - reserved))
         if !(step == .name && nameFocused && height < 380) {
             ZStack {
@@ -205,7 +258,7 @@ struct OnboardingView: View {
                     OtterView(pose: .resting, blinks: !reduceMotion)
                         .frame(width: side, height: side * 0.9)
                         .offset(y: -side * 0.073)
-                case .wake, .name:
+                case .wake, .name, .posture:
                     OtterView(pose: .upright, blinks: !reduceMotion,
                               action: step == .wake && wakeStart != nil ? .wake : nil,
                               actionStart: wakeStart ?? .distantPast)
@@ -253,14 +306,73 @@ struct OnboardingView: View {
     private var nudgeSettings: some View {
         VStack(spacing: 12) {
             options("Lean angle", OnboardingNudges.Angle.allCases,
-                    selection: $nudges.angle) { ($0.label, "\($0.rawValue)°") }
+                    selection: $nudges.angle,
+                    badge: { $0.isRecommended ? "Default" : nil }) { ($0.label, "\($0.rawValue)°") }
             options("Repeat after", OnboardingNudges.Frequency.allCases,
                     selection: $nudges.frequency) { ($0.label, $0 == .grandma ? "1 min" : "\($0.rawValue) sec") }
+            Text("You can fine-tune sensitivity and hold time anytime in Settings.")
+                .font(Theme.rounded(.footnote, .medium))
+                .foregroundStyle(Theme.subText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
         }
     }
 
+    private var postureChecklist: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            postureStepRow(
+                icon: canStartGuidedBaseline ? "checkmark.circle.fill" : "airpods",
+                tint: canStartGuidedBaseline ? Theme.green : Theme.leafInk,
+                title: canStartGuidedBaseline ? "AirPods ready" : "Put in both AirPods",
+                detail: canStartGuidedBaseline
+                    ? "We'll run a quick 3-second countdown next."
+                    : "Head motion starts as soon as both earbuds are in your ears."
+            )
+            postureStepRow(
+                icon: "figure.stand",
+                tint: Theme.leafInk,
+                title: "Sit comfortably tall",
+                detail: "Relax your shoulders and look straight ahead at your usual screen height."
+            )
+            postureStepRow(
+                icon: "scope",
+                tint: Theme.leafInk,
+                title: "Update anytime",
+                detail: "Changed chairs or desks? Tap Set upright on the Today screen."
+            )
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: tile)
+        .overlay(tile.strokeBorder(Theme.hairline, lineWidth: 1))
+    }
+
+    private func postureStepRow(icon: String, tint: Color, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 32, height: 32)
+                .background(Theme.greenLight.opacity(0.75), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(Theme.rounded(.subheadline, .bold))
+                    .foregroundStyle(Theme.ink)
+                Text(detail)
+                    .font(Theme.rounded(.caption, .medium))
+                    .foregroundStyle(Theme.subText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func options<Option: Hashable>(_ title: String, _ choices: [Option], selection: Binding<Option>,
-                                            labels: @escaping (Option) -> (String, String)) -> some View {
+                                           badge: @escaping (Option) -> String? = { _ in nil },
+                                           labels: @escaping (Option) -> (String, String)) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         return VStack(alignment: .leading, spacing: 6) {
             Text(title).font(Theme.display(.subheadline)).accessibilityAddTraits(.isHeader)
@@ -268,6 +380,7 @@ struct OnboardingView: View {
                 ForEach(choices, id: \.self) { choice in
                     let selected = selection.wrappedValue == choice
                     let (label, value) = labels(choice)
+                    let tag = badge(choice)
                     Button {
                         if !selected { Haptics.tap() }
                         selection.wrappedValue = choice
@@ -275,18 +388,24 @@ struct OnboardingView: View {
                         VStack(spacing: 3) {
                             Text(value).font(Theme.display(.headline)).monospacedDigit()
                             Text(label).font(Theme.rounded(.caption, .medium))
+                            if let tag {
+                                Text(tag)
+                                    .font(Theme.rounded(.caption2, .bold))
+                                    .foregroundStyle(selected ? Theme.leafInk : Theme.subText)
+                            }
                         }
                         .multilineTextAlignment(.center)
                         .foregroundStyle(selected ? Theme.leafInk : Theme.ink)
                         .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity, minHeight: 60)
+                        .frame(maxWidth: .infinity, minHeight: 68, maxHeight: .infinity)
                         .background(selected ? Theme.greenLight : Theme.card, in: tile)
                         .overlay(tile.strokeBorder(selected ? Theme.green : Theme.hairline, lineWidth: selected ? 2 : 1))
                     }
-                    .accessibilityLabel("\(label), \(value)")
+                    .accessibilityLabel("\(label), \(value)\(tag.map { ", \($0)" } ?? "")")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
