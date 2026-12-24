@@ -30,6 +30,8 @@ final class AppStore: ObservableObject {
     // MARK: Social (kept locally while the Friends experience is paused)
     let social = SocialStore()
     let premium = PremiumStore()
+    /// Optional ambient soundscape engine that enables background AirPods tracking.
+    let focusSound = FocusSoundEngine()
 
     /// Which tab is showing (0 Today, 1 Calendar, 2 Analytics, 3 Settings).
     /// Dev affordance: launch on a tab
@@ -97,15 +99,33 @@ final class AppStore: ObservableObject {
     static let dozeAfter: TimeInterval = 45
     private var smoothedAvatarDeviation: Double = 0
     private var lastAvatarPosePublish: TimeInterval = -Double.infinity
-    /// Shown on Today and in onboarding. There is no background mode: iOS suspends
-    /// the app (and the AirPods feed) when it leaves the screen or the phone locks.
-    static let openAppNotice = "Sitwell measures only while the app is open on your screen. The screen stays on during a session."
+    /// Shown on Today and in onboarding when Focus Sound is off.
+    static let openAppNotice = "Sitwell measures while the app is open. Turn on Focus Sound to keep tracking in the background."
 
-    /// Keep the screen awake only while a session is measuring in front of the person.
-    /// Auto-lock would suspend the app and stop measuring; outside a session the normal
-    /// auto-lock (and its battery saving) applies.
+    /// True when Focus Sound is actively playing during a tracking session so iOS keeps
+    /// AirPods posture sensing alive in the background and when the screen locks.
+    var isBackgroundTrackingActive: Bool {
+        isTrackingSession && settings.focusSoundEnabled && focusSound.isPlaying
+    }
+
+    /// Honest status line reflecting whether background audio tracking is active.
+    var trackingModeNotice: String {
+        if settings.focusSoundEnabled {
+            if isBackgroundTrackingActive {
+                return "Focus Sound is on — posture tracking continues in the background and when your screen locks."
+            }
+            if focusSound.isInterrupted {
+                return "Focus Sound paused during another audio session and will resume when it ends."
+            }
+            return "Focus Sound is enabled — start tracking with AirPods to measure in the background."
+        }
+        return Self.openAppNotice
+    }
+
+    /// Keep the screen awake only while a foreground-only session is measuring.
+    /// When Focus Sound keeps tracking alive in the background, allow normal auto-lock.
     private func updateIdleTimer() {
-        let keepAwake = isTrackingSession && !inBackground
+        let keepAwake = isTrackingSession && !inBackground && !isBackgroundTrackingActive
         if UIApplication.shared.isIdleTimerDisabled != keepAwake {
             UIApplication.shared.isIdleTimerDisabled = keepAwake
         }
@@ -114,7 +134,7 @@ final class AppStore: ObservableObject {
     @Published var isTrackingSession = false {
         didSet {
             guard isTrackingSession != oldValue else { return }
-            updateIdleTimer()
+            syncFocusSound()
             postureStateChanged()
             if isTrackingSession {
                 beginWakeTransitionIfNeeded()
@@ -213,6 +233,20 @@ final class AppStore: ObservableObject {
             }
             .store(in: &premiumCancellables)
 
+        focusSound.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+                DispatchQueue.main.async { [weak self] in
+                    self?.updateIdleTimer()
+                }
+            }
+            .store(in: &premiumCancellables)
+
+        focusSound.onOutputRouteDropped = { [weak self] in
+            self?.updateIdleTimer()
+        }
+
         social.currentProfile = { [weak self] in
             self?.myProfile ?? FriendProfile(id: "", name: "", look: OtterLook(), status: .away,
                                              statusAt: Date(), goodMinutesToday: 0, streak: 0,
@@ -234,6 +268,9 @@ final class AppStore: ObservableObject {
             settings.notificationsEnabled = false   // no system alert over screenshots
             settings.alertBanner = false
             settings.sessionNotices = false
+            if ProcessInfo.processInfo.environment["SC_FOCUS_SOUND"] == "1" {
+                settings.focusSoundEnabled = true
+            }
             seedDebugCalendar()
             game.nameActiveTurtle("Moss")
         }
@@ -402,6 +439,10 @@ final class AppStore: ObservableObject {
         }
         if motionAvailable && !isTrackingSession {
             isTrackingSession = true
+        }
+        if isTrackingSession && settings.focusSoundEnabled {
+            focusSound.resumeIfNeeded()
+            updateIdleTimer()
         }
         updatePostureLiveActivity(ensureRunning: true)
     }
@@ -682,16 +723,42 @@ final class AppStore: ObservableObject {
         avatarPostureFrame += delta > 0 ? steps : -steps
     }
 
-    /// A sustained slouch always becomes a real system notification. NotificationManager's
-    /// willPresent delegate keeps the banner visible even while Sitwell is in the foreground.
+    /// A sustained slouch delivers a gentle audio chime when Focus Sound is active,
+    /// plus a real system notification (shown in foreground via NotificationManager's
+    /// willPresent delegate and on Lock Screen / Apple Watch in the background).
     @discardableResult
     private func fireSlouchAlert(side: SlouchSide) -> Bool {
-        guard settings.alertBanner, settings.notificationsEnabled else { return false }
-        if settings.alertHaptics && UIApplication.shared.applicationState == .active {
-            Haptics.gentleNudge()
+        var delivered = false
+        if isBackgroundTrackingActive && settings.focusSoundPostureChime {
+            if focusSound.playPostureChime() {
+                delivered = true
+            }
         }
-        NotificationManager.shared.fireSlouchNudge(withSound: settings.alertSound, side: side)
-        return true
+        if settings.alertBanner, settings.notificationsEnabled {
+            if settings.alertHaptics && UIApplication.shared.applicationState == .active {
+                Haptics.gentleNudge()
+            }
+            NotificationManager.shared.fireSlouchNudge(withSound: settings.alertSound, side: side)
+            delivered = true
+        }
+        return delivered
+    }
+
+    private func syncFocusSound() {
+        if isTrackingSession && settings.focusSoundEnabled {
+            if focusSound.isPlaying {
+                focusSound.update(kind: settings.focusSoundKind,
+                                  volume: settings.focusSoundVolume,
+                                  mixWithOthers: settings.focusSoundMixWithOthers)
+            } else {
+                focusSound.start(kind: settings.focusSoundKind,
+                                 volume: settings.focusSoundVolume,
+                                 mixWithOthers: settings.focusSoundMixWithOthers)
+            }
+        } else {
+            focusSound.stop()
+        }
+        updateIdleTimer()
     }
 
     private func recordSlouchRecovery(at timestamp: TimeInterval) {
@@ -1085,9 +1152,12 @@ final class AppStore: ObservableObject {
     }
 
     func updateSettings(_ newValue: PostureSettings) {
-        settings = newValue
-        engine.update(settings: newValue)
-        social.nudgeCooldown = newValue.nudgeCooldownMinutes * 60
+        var normalized = newValue
+        normalized.focusSoundVolume = PostureSettings.clampedFocusSoundVolume(normalized.focusSoundVolume)
+        settings = normalized
+        engine.update(settings: normalized)
+        social.nudgeCooldown = normalized.nudgeCooldownMinutes * 60
+        syncFocusSound()
         save()
     }
 

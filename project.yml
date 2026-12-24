@@ -51,6 +51,7 @@ targets:
           - UIInterfaceOrientationPortrait
         NSMotionUsageDescription: "Sitwell uses head motion from your headphones to detect slouching and remind you to sit up. Motion data stays on your iPhone."
         UIBackgroundModes:
+          - audio
           - remote-notification
         NSSupportsLiveActivities: true
         GADApplicationIdentifier: "$(SITWELL_ADMOB_APP_ID)"

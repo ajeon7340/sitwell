@@ -33,6 +33,7 @@ struct SettingsView: View {
                         companionCard
                         premiumCard
                         postureCard
+                        focusSoundCard
                         remindersCard
                         SettingsGroup("Access & devices") {
                             DeviceAccessControls(access: $access, inSettings: true)
@@ -214,6 +215,67 @@ struct SettingsView: View {
             SliderRow(icon: "moon.zzz", tint: companionTint, title: "Quiet after a reminder",
                       value: "\(Int(store.settings.cooldownSeconds))s", binding: settings.cooldownSeconds,
                       range: 0...120, step: 5, centeredAt: 5)
+        }
+    }
+
+    // MARK: Focus Sound
+
+    private var focusSoundCard: some View {
+        SettingsGroup("Focus Sound",
+                      footer: "Plays calm ambient audio so iOS keeps AirPods posture tracking active in the background and when your screen locks.") {
+            ToggleRow(icon: store.settings.focusSoundKind.symbol, tint: companionTint,
+                      title: "Background Focus Sound", isOn: settings.focusSoundEnabled)
+            RowDivider()
+            HStack(spacing: 8) {
+                ForEach(FocusSoundKind.allCases) { kind in
+                    let selected = store.settings.focusSoundKind == kind
+                    Button {
+                        var updated = store.settings
+                        updated.focusSoundKind = kind
+                        store.updateSettings(updated)
+                        Haptics.tap()
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: kind.symbol)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(selected ? Theme.leafInk : Theme.subText)
+                            Text(kind.title)
+                                .font(Theme.rounded(.caption, .semibold))
+                                .foregroundStyle(selected ? Theme.leafInk : Theme.ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 6)
+                        .background(
+                            selected ? Theme.greenLight : Theme.paper.opacity(0.6),
+                            in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
+                                .stroke(selected ? Theme.green : Theme.hairline, lineWidth: selected ? 1.5 : 1)
+                        )
+                    }
+                    .buttonStyle(SitwellPress())
+                    .accessibilityLabel(kind.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            RowDivider()
+            SliderRow(icon: "speaker.wave.2.fill", tint: companionTint, title: "Sound volume",
+                      value: "\(Int((store.settings.focusSoundVolume * 100).rounded()))%",
+                      binding: settings.focusSoundVolume,
+                      range: PostureSettings.minFocusSoundVolume...PostureSettings.maxFocusSoundVolume,
+                      step: 0.05)
+            RowDivider()
+            ToggleRow(icon: "music.note.list", tint: companionTint,
+                      title: "Mix with other audio", isOn: settings.focusSoundMixWithOthers)
+            RowDivider()
+            ToggleRow(icon: "bell.and.waves.left.and.right.fill", tint: companionTint,
+                      title: "Gentle posture chime", isOn: settings.focusSoundPostureChime)
         }
     }
 

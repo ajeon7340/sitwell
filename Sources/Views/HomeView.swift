@@ -11,6 +11,7 @@ struct HomeView: View {
     @State private var showConnectHeadphones = false
     @State private var bannerVisible = false
     @State private var recalibrating = false
+    @State private var showFocusSoundSheet = false
     @State private var showTurtleNamePrompt = false
     @State private var turtleNameDraft = ""
 
@@ -53,6 +54,11 @@ struct HomeView: View {
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
+            .sheet(isPresented: $showFocusSoundSheet) {
+                FocusSoundSheet().environmentObject(store)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
             .sheet(isPresented: $showTurtleNamePrompt) {
                 TurtleNamePrompt(
                     avatar: store.look.avatar,
@@ -74,11 +80,11 @@ struct HomeView: View {
         }
     }
 
-    /// Reserve enough vertical room for live posture, action controls, and the daily goal.
+    /// Reserve enough vertical room for live posture, action controls, Focus Sound, and the daily goal.
     private func compactHeroHeight(for screenHeight: CGFloat) -> CGFloat {
         let needsAlerts = (store.settings.alertBanner || store.settings.sessionNotices)
             && store.notificationsAuthorized != true
-        let controls: CGFloat = needsAlerts ? 388 : 334
+        let controls: CGFloat = needsAlerts ? 454 : 398
         return max(dynamicTypeSize.isAccessibilitySize ? 224 : 168, screenHeight - controls)
     }
 
@@ -90,7 +96,8 @@ struct HomeView: View {
                 alertsCard
             }
             dashboardCard
-            Text(AppStore.openAppNotice)
+            focusSoundCard
+            Text(store.trackingModeNotice)
                 .font(Theme.rounded(.footnote, .medium))
                 .foregroundStyle(Theme.subText)
                 .multilineTextAlignment(.center)
@@ -101,6 +108,90 @@ struct HomeView: View {
         .padding(.top, 6)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
+    }
+
+    private var focusSoundEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { store.settings.focusSoundEnabled },
+            set: { enabled in
+                var updated = store.settings
+                updated.focusSoundEnabled = enabled
+                store.updateSettings(updated)
+            }
+        )
+    }
+
+    private var focusSoundCard: some View {
+        let enabled = store.settings.focusSoundEnabled
+        let kind = store.settings.focusSoundKind
+        let subtitle: String = {
+            if store.isBackgroundTrackingActive {
+                return "Background active · Tap to adjust"
+            }
+            if enabled && store.focusSound.isInterrupted {
+                return "Paused for another audio session"
+            }
+            if enabled {
+                return "Starts with tracking · Tap to adjust"
+            }
+            return "Enable for background & lock screen"
+        }()
+
+        return HStack(spacing: 10) {
+            Button {
+                showFocusSoundSheet = true
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: kind.symbol)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(enabled ? companionTint : Theme.subText)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            (enabled ? companionTint.opacity(0.14) : Theme.ink.opacity(0.06)),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        )
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text(enabled ? "Focus Sound · \(kind.title)" : "Focus Sound")
+                                .font(Theme.rounded(.subheadline, .bold))
+                                .foregroundStyle(Theme.ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                            if store.isBackgroundTrackingActive {
+                                Circle()
+                                    .fill(Theme.green)
+                                    .frame(width: 6, height: 6)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        Text(subtitle)
+                            .font(Theme.rounded(.caption, .medium))
+                            .foregroundStyle(store.isBackgroundTrackingActive ? Theme.leafInk : Theme.subText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    Spacer(minLength: 4)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(enabled ? "Focus Sound, \(kind.title)" : "Focus Sound")
+            .accessibilityHint("Opens Focus Sound options and volume controls.")
+
+            Toggle("Focus Sound", isOn: focusSoundEnabledBinding)
+                .labelsHidden()
+                .tint(companionTint)
+                .accessibilityLabel("Enable Focus Sound for background tracking")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                .stroke(enabled ? companionTint.opacity(0.32) : Theme.ink.opacity(0.10), lineWidth: 1)
+        )
+        .shadow(color: Theme.ink.opacity(0.035), radius: 0, x: 0, y: 1)
     }
 
     private func hero(minimumHeight: CGFloat) -> some View {
@@ -964,5 +1055,167 @@ struct TurtleNamePrompt: View {
         guard !trimmedName.isEmpty else { return }
         save(trimmedName)
         dismiss()
+    }
+}
+
+/// Quick sheet from Today to choose a Focus Soundscape, volume, and background chime.
+private struct FocusSoundSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.companionTint) private var companionTint
+    @Environment(\.dismiss) private var dismiss
+
+    private var settings: Binding<PostureSettings> {
+        Binding(get: { store.settings }, set: { store.updateSettings($0) })
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Focus Sound")
+                        .font(Theme.display(.title2))
+                        .foregroundStyle(Theme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("Done") { dismiss() }
+                        .font(Theme.rounded(.subheadline, .bold))
+                        .foregroundStyle(Theme.leafInk)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(Theme.greenLight, in: Capsule())
+                        .frame(minHeight: 44)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle(isOn: settings.focusSoundEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Enable Focus Sound")
+                                .font(Theme.rounded(.headline, .bold))
+                                .foregroundStyle(Theme.ink)
+                            Text("Keeps AirPods posture tracking running in the background and when your screen locks.")
+                                .font(Theme.rounded(.caption, .medium))
+                                .foregroundStyle(Theme.subText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .tint(companionTint)
+                }
+                .cardStyle(14)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Soundscape")
+                        .font(Theme.rounded(.subheadline, .bold))
+                        .foregroundStyle(Theme.ink)
+                    HStack(spacing: 8) {
+                        ForEach(FocusSoundKind.allCases) { kind in
+                            let selected = store.settings.focusSoundKind == kind
+                            Button {
+                                var updated = store.settings
+                                updated.focusSoundKind = kind
+                                store.updateSettings(updated)
+                                Haptics.tap()
+                            } label: {
+                                VStack(spacing: 5) {
+                                    Image(systemName: kind.symbol)
+                                        .font(.system(size: 18, weight: .semibold))
+                                        .foregroundStyle(selected ? Theme.leafInk : Theme.subText)
+                                    Text(kind.title)
+                                        .font(Theme.rounded(.caption, .bold))
+                                        .foregroundStyle(selected ? Theme.leafInk : Theme.ink)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                    Text(kind.subtitle)
+                                        .font(Theme.rounded(.caption2, .medium))
+                                        .foregroundStyle(Theme.subText)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 74)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 8)
+                                .background(
+                                    selected ? Theme.greenLight : Theme.paper,
+                                    in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
+                                        .stroke(selected ? Theme.green : Theme.hairline, lineWidth: selected ? 1.5 : 1)
+                                )
+                            }
+                            .buttonStyle(SitwellPress())
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+
+                    Divider()
+
+                    VStack(spacing: 4) {
+                        HStack {
+                            Label("Volume", systemImage: "speaker.wave.2.fill")
+                                .font(Theme.rounded(.subheadline, .semibold))
+                                .foregroundStyle(Theme.ink)
+                            Spacer()
+                            Text("\(Int((store.settings.focusSoundVolume * 100).rounded()))%")
+                                .font(Theme.rounded(.subheadline, .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.ink)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 3)
+                                .background(companionTint.opacity(0.12), in: Capsule())
+                        }
+                        Slider(value: settings.focusSoundVolume,
+                               in: PostureSettings.minFocusSoundVolume...PostureSettings.maxFocusSoundVolume,
+                               step: 0.05)
+                            .tint(companionTint)
+                            .accessibilityLabel("Focus Sound volume")
+                            .accessibilityValue("\(Int((store.settings.focusSoundVolume * 100).rounded())) percent")
+                    }
+                }
+                .cardStyle(14)
+
+                VStack(spacing: 12) {
+                    Toggle(isOn: settings.focusSoundMixWithOthers) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Mix with other audio")
+                                .font(Theme.rounded(.subheadline, .semibold))
+                                .foregroundStyle(Theme.ink)
+                            Text("Play softly alongside music, podcasts, or videos.")
+                                .font(Theme.rounded(.caption, .medium))
+                                .foregroundStyle(Theme.subText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .tint(companionTint)
+
+                    Divider()
+
+                    Toggle(isOn: settings.focusSoundPostureChime) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Gentle posture chime")
+                                .font(Theme.rounded(.subheadline, .semibold))
+                                .foregroundStyle(Theme.ink)
+                            Text("Play a soft two-note chime when you lean past your limit.")
+                                .font(Theme.rounded(.caption, .medium))
+                                .foregroundStyle(Theme.subText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .tint(companionTint)
+
+                    if store.focusSound.isPlaying && store.settings.focusSoundPostureChime {
+                        Button {
+                            _ = store.focusSound.playPostureChime()
+                        } label: {
+                            Label("Preview chime", systemImage: "bell.and.waves.left.and.right.fill")
+                        }
+                        .buttonStyle(QuietButtonStyle(tint: Theme.leafInk))
+                    }
+                }
+                .cardStyle(14)
+            }
+            .padding(20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(AppBackground())
     }
 }
