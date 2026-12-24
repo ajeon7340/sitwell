@@ -139,18 +139,24 @@ struct PremiumAnalyticsView: View {
                         patternAndRecoveryCard
                     }
                     if !embedded {
-                        DisclosureGroup("Today's details", isExpanded: $showsTodayDetails) {
+                        DisclosureGroup(isExpanded: $showsTodayDetails) {
                             todayDetails
+                        } label: {
+                            Text("Today's details")
+                                .font(Theme.rounded(.subheadline, .bold))
+                                .foregroundStyle(Theme.ink)
                         }
-                        .padding(.vertical, 12)
-                        .overlay(alignment: .top) { Divider() }
+                        .cardStyle(14)
                     }
-                    DisclosureGroup("Sessions by date", isExpanded: $showsSessions) {
+                    DisclosureGroup(isExpanded: $showsSessions) {
                         selectedDayDetails
                             .padding(.top, 10)
+                    } label: {
+                        Text("Sessions by date")
+                            .font(Theme.rounded(.subheadline, .bold))
+                            .foregroundStyle(Theme.ink)
                     }
-                    .padding(.vertical, 12)
-                    .overlay(alignment: .top) { Divider() }
+                    .cardStyle(14)
                 }
             }
 
@@ -218,7 +224,7 @@ struct PremiumAnalyticsView: View {
                     .foregroundStyle(Theme.subText)
             }
         }
-        .padding(.vertical, 8)
+        .cardStyle(16)
     }
 
     private func postureShareBar(_ share: Double) -> some View {
@@ -457,11 +463,13 @@ struct PremiumAnalyticsView: View {
                         .lineLimit(1)
                     Text("\(Self.duration(upright)) upright out of \(Self.duration(tracked)) tracked")
                         .font(Theme.rounded(.subheadline, .medium))
+                        .foregroundStyle(Theme.subText)
                 } else {
                     Text("No tracking in this period")
                         .font(Theme.display(.headline))
                     Text("See earlier days in Calendar.")
                         .font(Theme.rounded(.subheadline))
+                        .foregroundStyle(Theme.subText)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -594,8 +602,7 @@ struct PremiumAnalyticsView: View {
                     .foregroundStyle(Theme.subText)
             }
         }
-        .padding(.top, 16)
-        .overlay(alignment: .top) { Divider() }
+        .cardStyle(16)
     }
 
     private var trendCard: some View {
@@ -652,8 +659,7 @@ struct PremiumAnalyticsView: View {
             }
 
         }
-        .padding(.top, 16)
-        .overlay(alignment: .top) { Divider() }
+        .cardStyle(16)
     }
 
     private var trendPoints: [PatternPoint] {

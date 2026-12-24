@@ -109,8 +109,13 @@ struct SettingsView: View {
                     if nameFocused || nameDraft != store.game.companionName {
                         Button("Save", action: saveName)
                             .font(Theme.rounded(.subheadline, .bold))
-                            .foregroundStyle(Theme.greenText)
+                            .foregroundStyle(Theme.leafInk)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Theme.greenLight, in: Capsule())
+                            .frame(minHeight: 44)
                             .disabled(nameDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                            .opacity(nameDraft.trimmingCharacters(in: .whitespaces).isEmpty ? 0.45 : 1)
                     } else {
                         Button { nameFocused = true } label: {
                             Image(systemName: "pencil")
@@ -198,7 +203,7 @@ struct SettingsView: View {
     // MARK: Posture
 
     private var postureCard: some View {
-        SettingsGroup("Posture", footer: "Choose when Sitwell nudges you.") {
+        SettingsGroup("Posture", footer: "Adjust lean angle, hold time, and repeat spacing.") {
             SliderRow(icon: "angle", tint: companionTint, title: "Slouch threshold",
                       value: "\(Int(store.settings.thresholdDegrees))°", binding: settings.thresholdDegrees, range: 8...30, step: 1)
             RowDivider()
@@ -613,9 +618,15 @@ fileprivate struct SliderRow: View {
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(tint.opacity(0.12), in: Capsule())
             }
-            Slider(value: sliderBinding,
-                   in: centeredAt == nil ? range : 0...1,
-                   step: centeredAt == nil ? step : step / range.upperBound)
+            Group {
+                if centeredAt == nil {
+                    Slider(value: sliderBinding, in: range, step: step)
+                } else {
+                    // Nonlinear centered sliders snap to `step` inside `sliderBinding.set`,
+                    // avoiding coarse `step / upperBound` quantization jumps.
+                    Slider(value: sliderBinding, in: 0...1)
+                }
+            }
                 .tint(tint)
                 .padding(.leading, 58)
                 .padding(.trailing, 14)

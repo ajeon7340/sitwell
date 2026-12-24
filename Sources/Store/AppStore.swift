@@ -68,6 +68,9 @@ final class AppStore: ObservableObject {
     // MARK: Live session state
     @Published var motionAvailable = false
     @Published private(set) var motionAccessDeferred = false
+    @Published private(set) var isBaselineCalibrated = false
+    @Published private(set) var calibrationGeneration = 0
+    @Published var shouldOpenInitialCalibration = false
     @Published var status: PostureStatus = .unavailable {
         didSet { if status != oldValue { postureStateChanged(from: oldValue) } }
     }
@@ -306,9 +309,10 @@ final class AppStore: ObservableObject {
     }
 
     /// Onboarding's last step. Names the turtle and starts everything `onAppActive` held back.
-    func completeOnboarding(name: String) {
+    func completeOnboarding(name: String, promptInitialCalibration: Bool = false) {
         displayName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         game.nameActiveTurtle(displayName)
+        shouldOpenInitialCalibration = promptInitialCalibration
         hasOnboarded = true
         Haptics.success()
         save()
@@ -442,6 +446,7 @@ final class AppStore: ObservableObject {
         usingSimulatedSource = useSim
         motionAccessDeferred = false
         engine.recalibrate()
+        isBaselineCalibrated = false
         isTrackingSession = false
         subscribe()
         activeSource.start()
@@ -504,6 +509,10 @@ final class AppStore: ObservableObject {
             let quickRewear = unavailableSince.map { Date().timeIntervalSince($0) < 300 } ?? false
             if !(quickRewear && engine.isCalibrated) {
                 engine.recalibrate()
+                isBaselineCalibrated = false
+                status = .calibrating
+            } else {
+                isBaselineCalibrated = engine.isCalibrated
             }
             unavailableSince = nil
             // Time-guarded so quick reconnect flaps (case open/close, brief BT drops)
@@ -609,7 +618,14 @@ final class AppStore: ObservableObject {
         }
 
         let previousStatus = status
+        let wasCalibrated = engine.isCalibrated
         let tick = engine.ingest(sample)
+        if isBaselineCalibrated != engine.isCalibrated {
+            isBaselineCalibrated = engine.isCalibrated
+        }
+        if !wasCalibrated && engine.isCalibrated {
+            calibrationGeneration += 1
+        }
         recordHeadMotionSample(sample, tick: tick)
         if previousStatus != .slouching, tick.status == .slouching {
             clearSlouchCoachingState()
@@ -758,6 +774,17 @@ final class AppStore: ObservableObject {
 
     // MARK: Calibration controls
 
+    /// Whether a live motion stream is actively being read into the posture engine.
+    var canCaptureBaseline: Bool { motionAvailable && isTrackingSession }
+
+    /// Starts a guided baseline capture only when tracking is active and AirPods are streaming.
+    @discardableResult
+    func startBaselineRecalibration() -> Bool {
+        guard canCaptureBaseline else { return false }
+        recalibrate()
+        return true
+    }
+
     /// One-tap recalibration available anywhere — drops the baseline so the next stable
     /// window re-captures it. Cheap to fix a bad baseline without reading a notification.
     func recalibrate() {
@@ -778,6 +805,10 @@ final class AppStore: ObservableObject {
         avatarPostureFrame = 0
         lastAvatarPosePublish = -Double.infinity
         engine.recalibrate()
+        isBaselineCalibrated = false
+        if isTrackingSession && motionAvailable {
+            status = .calibrating
+        }
         Haptics.tap()
     }
 

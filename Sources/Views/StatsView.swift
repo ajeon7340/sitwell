@@ -33,6 +33,7 @@ struct CalendarView: View {
                                 .frame(minHeight: 44)
                                 .buttonStyle(SitwellPress())
                         }
+                        streakCard
                         basicCalendarCard
                         calendarDetailArea
                     }
@@ -408,20 +409,21 @@ struct CalendarView: View {
         return HStack(spacing: 10) {
             streakTile("\(stats.currentStreak)", "Day streak", "flame.fill", Theme.coin)
             streakTile("\(stats.bestStreak)", "Best streak", "trophy.fill", Theme.coin)
-            streakTile(Self.duration(Double(stats.goodMinutes) * 60), "Good, 30 days", "clock.fill", Theme.green)
+            streakTile(Self.duration(Double(stats.goodMinutes) * 60), "30d upright", "clock.fill", Theme.green)
         }
     }
 
     private func streakTile(_ value: String, _ label: String, _ icon: String, _ tint: Color) -> some View {
         VStack(spacing: 4) {
             Image(systemName: icon).font(Theme.rounded(.subheadline, .bold)).foregroundStyle(tint)
-            Text(value).font(Theme.display(.title2)).foregroundStyle(Theme.ink)
+            Text(value).font(Theme.display(.title2)).monospacedDigit().foregroundStyle(Theme.ink)
                 .minimumScaleFactor(0.7).lineLimit(1)
-            Text(label).font(Theme.rounded(.caption2, .medium)).foregroundStyle(Theme.subText)
+            Text(label).font(Theme.rounded(.caption2, .semibold)).foregroundStyle(Theme.subText)
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
+        .padding(.horizontal, 6)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).stroke(Theme.hairline, lineWidth: 1))
         .accessibilityElement(children: .combine)
@@ -601,7 +603,8 @@ struct CalendarView: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
                         .stroke(selectedDay.map { cal.isDate($0, inSameDayAs: date) } == true
-                                ? Theme.ink : (today ? Theme.ink.opacity(0.4) : .clear), lineWidth: 1.5)
+                                ? Theme.ink : (today ? Theme.green.opacity(0.65) : .clear),
+                                lineWidth: selectedDay.map { cal.isDate($0, inSameDayAs: date) } == true ? 2 : 1.5)
                 )
                 .overlay(alignment: .topTrailing) {
                     if goalReached {
@@ -641,7 +644,7 @@ struct CalendarView: View {
             legendDot(Theme.warn, "Leaning")
             HStack(spacing: 4) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.coin)
-                Text("1h upright")
+                Text("1h goal")
             }
         }
         .font(Theme.rounded(.caption2, .semibold))
@@ -773,10 +776,10 @@ struct CalendarDayDetailSheet: View {
                         }
                     }
                 } else {
-                    Label("No tracking data", systemImage: "calendar.badge.exclamationmark")
-                        .font(Theme.rounded(.headline, .semibold))
+                    Label("No posture tracked on this day", systemImage: "calendar")
+                        .font(Theme.rounded(.subheadline, .semibold))
                         .foregroundStyle(Theme.subText)
-                        .frame(maxWidth: .infinity, minHeight: 110, alignment: .center)
+                        .frame(maxWidth: .infinity, minHeight: 80, alignment: .center)
                 }
         }
     }

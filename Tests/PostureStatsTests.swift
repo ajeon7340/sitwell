@@ -183,6 +183,44 @@ final class StatusPrivacyTests: XCTestCase {
         XCTAssertEqual(store.simulatedSource.roll, 0)
         XCTAssertEqual(store.forwardDeviation, 0)
         XCTAssertEqual(store.slouchSide, .none)
+        XCTAssertFalse(store.isBaselineCalibrated)
+    }
+
+    func testGuidedRecalibrationRefusesPausedOrDisconnectedSession() {
+        let store = AppStore()
+        store.motionAvailable = false
+        store.isTrackingSession = false
+        XCTAssertFalse(store.startBaselineRecalibration())
+
+        store.motionAvailable = true
+        store.isTrackingSession = false
+        XCTAssertFalse(store.startBaselineRecalibration())
+        XCTAssertFalse(store.isBaselineCalibrated)
+    }
+
+    func testGuidedRecalibrationConfirmsOnlyAfterRealBaselineCommit() {
+        let store = AppStore()
+        store.motionAvailable = true
+        store.isTrackingSession = true
+
+        let before = store.calibrationGeneration
+        XCTAssertTrue(store.startBaselineRecalibration())
+        XCTAssertEqual(store.status, .calibrating)
+        XCTAssertFalse(store.isBaselineCalibrated)
+        XCTAssertEqual(store.calibrationGeneration, before)
+
+        // Feed steady samples across wear-settle (2s) + stable window (1s).
+        var time = 0.0
+        for _ in 0..<40 {
+            store.handleSample(MotionSample(pitchDegrees: 0, rollDegrees: 0,
+                                            absoluteTiltDegrees: 0, timestamp: time))
+            time += 0.1
+        }
+
+        XCTAssertTrue(store.isBaselineCalibrated)
+        XCTAssertEqual(store.calibrationGeneration, before + 1)
+        XCTAssertEqual(store.status, .good)
+        store.isTrackingSession = false
     }
 
     func testSideLeansDoNotMirrorTheCompanion() {

@@ -2,15 +2,18 @@ import Foundation
 
 struct OnboardingNudges {
     enum Angle: Int, CaseIterable {
-        case human = 8, almostTurtle = 19, turtle = 30
+        case human = 8, almostTurtle = 15, turtle = 30
 
         var label: String {
             switch self {
             case .human: "Slight"
-            case .almostTurtle: "Moderate"
+            case .almostTurtle: "Balanced"
             case .turtle: "Deep"
             }
         }
+
+        var isRecommended: Bool { self == .almostTurtle }
+
         // Center the visible silhouette, accounting for each drawing's transparent margins.
         var preview: (frame: Int, x: CGFloat, y: CGFloat) {
             switch self {
@@ -33,7 +36,8 @@ struct OnboardingNudges {
         }
     }
 
-    var angle: Angle = .human
+    /// Defaults to 15° (matching PostureSettings) so first-run alerts feel calm and reliable.
+    var angle: Angle = .almostTurtle
     var frequency: Frequency = .partner
 
     func applying(to settings: PostureSettings) -> PostureSettings {
