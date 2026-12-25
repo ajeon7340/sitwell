@@ -20,7 +20,10 @@ Simulator dev flags (Debug builds; pass with `SIMCTL_CHILD_` prefix to `simctl l
 | Flag | Effect |
 | --- | --- |
 | `SC_TAB=0,1,3,4` | Open on Today, Friends, History, or Settings |
+| `SC_GOAL=n` | With `SC_SEED`, use an n-minute daily goal |
+| `SC_SCROLL=bottom\|0…1` | Open Settings scrolled down |
 | `SC_SEED=1` | Skip onboarding with a sample companion, stars, calendar data, and the demo friends. No permission prompts. |
+| `SC_NO_AIRPODS=1` | Simulated source stays disconnected (Today shows Connect AirPods) |
 | `SC_SHEET=invite` | Open the invite sheet on the Friends tab |
 | `SC_ONBOARD=access\|wake\|name\|nudges` | Jump to an onboarding step (fresh install) |
 | `SC_SIM_SLOUCH_AFTER=n` | Simulated source slouches 30° after n seconds |

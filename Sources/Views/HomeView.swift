@@ -8,6 +8,9 @@ struct HomeView: View {
     @EnvironmentObject private var premium: PremiumStore
     @Environment(\.companionTint) private var companionTint
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Measured heights of the two labels on the companion scene.
+    @State private var statusPillHeight: CGFloat = 26
+    @State private var namePillHeight: CGFloat = 26
     @State private var showConnectHeadphones = false
     @State private var bannerVisible = false
     @State private var recalibrating = false
@@ -194,6 +197,8 @@ struct HomeView: View {
         .shadow(color: Theme.ink.opacity(0.035), radius: 0, x: 0, y: 1)
     }
 
+    private static let heroPillInset: CGFloat = 6
+
     private func hero(minimumHeight: CGFloat) -> some View {
         let heroBorderColor: Color = isSlouchingNow
             ? Theme.warn
@@ -210,6 +215,8 @@ struct HomeView: View {
                        characterVerticalOffset: 0,
                        characterWidthFraction: bannerVisible ? 0.68 : 0.87,
                        characterHeightFraction: bannerVisible ? 0.70 : 0.91,
+                       topClearance: statusPillHeight + Self.heroPillInset + 2,
+                       bottomClearance: namePillHeight + Self.heroPillInset + 2,
                        fillsContainer: true,
                        backgroundColor: companionTint.opacity(0.08))
             .equatable()
@@ -227,11 +234,17 @@ struct HomeView: View {
                     // produced ghosted text in a screen recording.
                     .animation(.easeInOut(duration: 0.15), value: isSlouchingNow)
             )
-            .overlay(alignment: .topLeading) {
+            .overlay(alignment: .top) {
                 StatusPill(text: heroStatus, color: statusColor)
-                    .padding(10)
+                    .minimumScaleFactor(0.7)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { statusPillHeight = $0 }
+                    // Capped so the labels leave room for the companion; the
+                    // card below repeats the status at the full text size.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .padding(.horizontal, 10)
+                    .padding(.top, Self.heroPillInset)
             }
-            .overlay(alignment: .bottomTrailing) {
+            .overlay(alignment: .bottom) {
                 Button {
                     turtleNameDraft = store.game.companionName
                     showTurtleNamePrompt = true
@@ -241,6 +254,7 @@ struct HomeView: View {
                             .font(Theme.rounded(.caption, .bold))
                             .foregroundStyle(Theme.ink)
                             .lineLimit(1).truncationMode(.tail)
+                            .minimumScaleFactor(0.7)
                         Image(systemName: "pencil")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Theme.subText)
@@ -249,12 +263,15 @@ struct HomeView: View {
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Theme.card.opacity(0.94), in: Capsule())
                     .overlay(Capsule().stroke(Theme.hairline, lineWidth: 1))
-                    .frame(maxWidth: 148, minHeight: 44, alignment: .trailing)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { namePillHeight = $0 }
+                    .padding(.bottom, Self.heroPillInset)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .bottom)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(SitwellPress())
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .accessibilityLabel("Rename \(store.game.companionName)")
-                .padding(.trailing, 10)
+                .padding(.horizontal, 10)
             }
             .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .onTapGesture { openUprightSetup() }
@@ -341,20 +358,20 @@ struct HomeView: View {
         let showAngle = liveState == .good || isSlouchingNow
         let deviation = Int(max(0, store.forwardDeviation))
         let threshold = Int(store.settings.thresholdDegrees)
-        let today = store.dailyLog[DayKey.key(for: Date())]
-        let goodSeconds = today?.good ?? 0
-        let slouchSeconds = today?.bad ?? 0
+        let today = store.todayRecord
+        let goodSeconds = today.good
+        let slouchSeconds = today.bad
         let trackedSeconds = goodSeconds + slouchSeconds
         let goodPercent = trackedSeconds > 0 ? Int((goodSeconds / trackedSeconds * 100).rounded()) : 0
         let streak = PostureStats.currentStreak(in: store.dailyLog)
 
         return VStack(spacing: 10) {
             // Live status strip
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: liveSymbol)
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(statusColor)
-                    .frame(width: 34)
+                    .frame(width: 28)
                     .contentTransition(.symbolEffect(.replace))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -383,7 +400,7 @@ struct HomeView: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
                     .fill(liveAreaColor)
@@ -412,7 +429,7 @@ struct HomeView: View {
             .padding(.vertical, 2)
 
             Divider()
-            dailyGoal(today ?? DayRecord(), streak: streak)
+            dailyGoal(today, streak: streak)
         }
         .cardStyle(14)
     }
@@ -465,7 +482,8 @@ struct HomeView: View {
     }
 
     private func dailyGoal(_ record: DayRecord, streak: Int) -> some View {
-        let minutes = Int(min(DayRecord.dailyGoalMinutes, max(0, record.good / 60)))
+        let goal = Int(record.goalMinutes)
+        let minutes = Int(min(record.goalMinutes, max(0, record.good / 60)))
         let reached = record.metDailyGoal
         return VStack(spacing: 7) {
             HStack(spacing: 8) {
@@ -491,7 +509,7 @@ struct HomeView: View {
                     .background(Theme.coinLight, in: Capsule())
                     .accessibilityLabel("\(streak)-day streak")
                 }
-                Text("\(minutes) / 60 min")
+                Text("\(minutes) / \(goal) min")
                     .font(Theme.rounded(.subheadline, .semibold))
                     .monospacedDigit()
                     .foregroundStyle(Theme.ink)
@@ -504,7 +522,7 @@ struct HomeView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Daily upright goal")
         .accessibilityValue(
-            (reached ? "One hour reached" : "\(minutes) of 60 minutes")
+            (reached ? "\(goal) minute goal reached" : "\(minutes) of \(goal) minutes")
             + (streak > 0 ? ", \(streak)-day streak" : "")
         )
     }
@@ -585,20 +603,20 @@ struct HomeView: View {
             .buttonStyle(SitwellPress())
             .accessibilityLabel("Open Motion settings")
         } else {
-            ZStack {
-                Label("Connect AirPods", systemImage: "airpods")
-                    .font(Theme.rounded(.subheadline, .bold))
-                    .foregroundStyle(Theme.card)
+            HStack(spacing: 6) {
+                Image(systemName: "airpods")
+                Text("Connect AirPods")
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                // Keep Apple's route picker as the hit target across the full button.
-                AirPodsRoutePicker()
-                    .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-                    .opacity(0.02)
+                    .minimumScaleFactor(0.8)
             }
+            .font(Theme.rounded(.subheadline, .bold))
+            .foregroundStyle(Theme.card)
             .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 8)
             .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+            // Apple's route picker is the hit target. As an overlay it takes the
+            // button's size; on its own it has no height limit and stretches the button.
+            .overlay(AirPodsRoutePicker().opacity(0.02))
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Connect AirPods")
         }
@@ -1059,7 +1077,7 @@ struct TurtleNamePrompt: View {
 }
 
 /// Quick sheet from Today to choose a Focus Soundscape, volume, and background chime.
-private struct FocusSoundSheet: View {
+struct FocusSoundSheet: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.companionTint) private var companionTint
     @Environment(\.dismiss) private var dismiss

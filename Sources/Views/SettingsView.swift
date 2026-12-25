@@ -1,13 +1,17 @@
 import SwiftUI
 import StoreKit
 
-/// Settings, in the app's own card style: your turtle up top, then posture,
-/// reminders and auto-start as quiet grouped cards, and — in developer builds
-/// only — a Debug card.
+/// Settings, kept to the essentials: daily goal, reminders, Focus Sound, companion,
+/// subscription, permissions and help. Developer builds add a Debug card.
 struct SettingsView: View {
     @EnvironmentObject var store: AppStore
     @EnvironmentObject private var ads: SitwellAds
+    @EnvironmentObject private var social: SocialStore
     @Environment(\.companionTint) private var companionTint
+    @State private var showFocusSound = false
+    @State private var showMoreReminders = false
+    @State private var showFriends = false
+    @State private var showManageSubscription = false
     @State private var nameDraft = ""
     @State private var access = DeviceAccess.current
     @FocusState private var nameFocused: Bool
@@ -29,23 +33,15 @@ struct SettingsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         ScreenHeader(title: "Settings") {}
-                        youCard
+                        goalCard
+                        remindersCard
+                        focusSoundCard
                         companionCard
                         premiumCard
-                        postureCard
-                        focusSoundCard
-                        remindersCard
                         SettingsGroup("Access & devices") {
                             DeviceAccessControls(access: $access, inSettings: true)
                         }
-                        if ads.needsPrivacyOptions && !store.premium.isPremiumActive {
-                            Button("Ad privacy choices") {
-                                Task { await ads.showPrivacyOptions() }
-                            }
-                            .frame(minHeight: 44)
-                            .cardStyle()
-                        }
-                        legalCard
+                        helpCard
                         #if DEBUG
                         debugCard
                         #endif
@@ -60,8 +56,8 @@ struct SettingsView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 #if DEBUG
-                // SC_SCROLL=bottom opens scrolled to the end, for screenshots.
-                .defaultScrollAnchor(ProcessInfo.processInfo.environment["SC_SCROLL"] == "bottom" ? .bottom : .top)
+                // SC_SCROLL=bottom (or 0…1) opens scrolled down, for screenshots.
+                .defaultScrollAnchor(Self.debugScrollAnchor)
                 #endif
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -84,58 +80,49 @@ struct SettingsView: View {
         .sheet(item: $webDestination) { destination in
             InAppWebSheet(destination: destination)
         }
-    }
-
-    // MARK: Turtle
-
-    /// The one bold card: the turtle currently being raised and its name.
-    private var youCard: some View {
-        HStack(spacing: 16) {
-            Image(OtterSprite.name(store.look.avatar, "Idle", 0))
-                .resizable()
-                .scaledToFit()
-                .frame(width: 76, height: 76)
-                .background(Theme.companionWash(store.look.species), in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    TextField("Companion name", text: $nameDraft)
-                        .font(Theme.display(.title2))
-                        .foregroundStyle(Theme.ink)
-                        .textInputAutocapitalization(.words)
-                        .submitLabel(.done)
-                        .focused($nameFocused)
-                        .onSubmit(saveName)
-                        .onChange(of: nameDraft) { _, new in if new.count > 20 { nameDraft = String(new.prefix(20)) } }
-                    if nameFocused || nameDraft != store.game.companionName {
-                        Button("Save", action: saveName)
-                            .font(Theme.rounded(.subheadline, .bold))
-                            .foregroundStyle(Theme.leafInk)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Theme.greenLight, in: Capsule())
-                            .frame(minHeight: 44)
-                            .disabled(nameDraft.trimmingCharacters(in: .whitespaces).isEmpty)
-                            .opacity(nameDraft.trimmingCharacters(in: .whitespaces).isEmpty ? 0.45 : 1)
-                    } else {
-                        Button { nameFocused = true } label: {
-                            Image(systemName: "pencil")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Theme.subText)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Rename companion")
-                    }
-                }
-                Text("Your posture companion")
-                    .font(Theme.rounded(.caption, .semibold))
-                    .foregroundStyle(Theme.subText)
-            }
+        .sheet(isPresented: $showFocusSound) {
+            FocusSoundSheet()
+                .environmentObject(store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardStyle(18)
+        .sheet(isPresented: $showFriends) { friendsSheet }
+        .manageSubscriptionsSheet(isPresented: $showManageSubscription)
     }
+
+    #if DEBUG
+    private static var debugScrollAnchor: UnitPoint {
+        let value = ProcessInfo.processInfo.environment["SC_SCROLL"]
+        if value == "bottom" { return .bottom }
+        return value.flatMap(Double.init).map { UnitPoint(x: 0.5, y: $0) } ?? .top
+    }
+    #endif
+
+    // MARK: Daily goal
+
+    private var goalCard: some View {
+        let goal = Int(store.settings.dailyUprightGoalMinutes)
+        return SettingsGroup("Daily Goal", footer: "A new goal starts today. Past days keep the goal they had.") {
+            Stepper(value: settings.dailyUprightGoalMinutes,
+                    in: DayRecord.goalRange, step: DayRecord.goalStep) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(goal) minutes")
+                        .font(Theme.display(.title3))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.ink)
+                    Text("Upright time each day")
+                        .font(Theme.rounded(.caption))
+                        .foregroundStyle(Theme.subText)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .accessibilityLabel("Daily upright goal")
+            .accessibilityValue("\(goal) minutes")
+        }
+    }
+
+    // MARK: Companion
 
     private var companionCard: some View {
         SettingsGroup("Companion") {
@@ -147,6 +134,35 @@ struct SettingsView: View {
                 }
             }
             .padding(12)
+            RowDivider()
+            HStack(spacing: 8) {
+                Text("Name")
+                    .font(Theme.rounded(.body, .medium))
+                    .foregroundStyle(Theme.ink)
+                TextField("Companion name", text: $nameDraft)
+                    .font(Theme.rounded(.body, .bold))
+                    .foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.words)
+                    .submitLabel(.done)
+                    .focused($nameFocused)
+                    .onSubmit(saveName)
+                    .onChange(of: nameDraft) { _, new in if new.count > 20 { nameDraft = String(new.prefix(20)) } }
+                if nameFocused || nameDraft != store.game.companionName {
+                    Button("Save", action: saveName)
+                        .font(Theme.rounded(.subheadline, .bold))
+                        .foregroundStyle(Theme.leafInk)
+                        .frame(minHeight: 44)
+                        .disabled(nameDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                } else {
+                    Image(systemName: "pencil")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.subText)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 54)
         }
     }
 
@@ -186,6 +202,10 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens Sitwell Premium plans and membership details.")
+            if store.premium.isPremiumActive {
+                RowDivider()
+                linkRow("creditcard", title: "Manage subscription") { showManageSubscription = true }
+            }
         }
         .task {
             if store.premium.products.isEmpty {
@@ -201,112 +221,117 @@ struct SettingsView: View {
         return "Personal patterns and session graphs."
     }
 
-    // MARK: Posture
+    // MARK: Posture reminders
 
-    private var postureCard: some View {
-        SettingsGroup("Posture", footer: "Adjust lean angle, hold time, and repeat spacing.") {
-            SliderRow(icon: "angle", tint: companionTint, title: "Slouch threshold",
-                      value: "\(Int(store.settings.thresholdDegrees))°", binding: settings.thresholdDegrees, range: 8...30, step: 1)
+    private var remindersCard: some View {
+        SettingsGroup("Posture reminders", footer: "Sound follows your iPhone settings.") {
+            ToggleRow(icon: "figure.stand", tint: Theme.coin, title: "Remind me to sit up", isOn: settings.alertBanner)
             RowDivider()
-            SliderRow(icon: "timer", tint: companionTint, title: "Hold for",
-                      value: "\(Int(store.settings.sustainedSeconds))s", binding: settings.sustainedSeconds,
-                      range: 0...60, step: 1, centeredAt: 5)
+            ChoiceRow(title: "Sensitivity", value: "\(Int(store.settings.thresholdDegrees))°",
+                      choices: [("High", 8), ("Normal", 15), ("Low", 30)],
+                      selection: settings.thresholdDegrees)
             RowDivider()
-            SliderRow(icon: "moon.zzz", tint: companionTint, title: "Quiet after a reminder",
-                      value: "\(Int(store.settings.cooldownSeconds))s", binding: settings.cooldownSeconds,
-                      range: 0...120, step: 5, centeredAt: 5)
+            ChoiceRow(title: "Remind me after", value: Self.seconds(store.settings.sustainedSeconds),
+                      choices: [("5 sec", 5), ("15 sec", 15), ("30 sec", 30)],
+                      selection: settings.sustainedSeconds)
+            RowDivider()
+            ChoiceRow(title: "Repeat after", value: Self.seconds(store.settings.cooldownSeconds),
+                      choices: [("5 sec", 5), ("30 sec", 30), ("1 min", 60)],
+                      selection: settings.cooldownSeconds)
+            RowDivider()
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { showMoreReminders.toggle() }
+            } label: {
+                RowLabel(icon: "ellipsis", tint: Theme.subText, title: "More options") {
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.subText)
+                        .rotationEffect(.degrees(showMoreReminders ? 180 : 0))
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showMoreReminders ? "Expanded" : "Collapsed")
+            if showMoreReminders {
+                RowDivider()
+                ToggleRow(icon: "airpods", tint: Theme.coin, title: "Tracking start & stop alerts",
+                          isOn: settings.sessionNotices)
+                RowDivider()
+                ToggleRow(icon: "iphone.radiowaves.left.and.right", tint: Theme.coin, title: "Vibrate while the app is open",
+                          isOn: settings.alertHaptics)
+            }
         }
+    }
+
+    private static func seconds(_ value: TimeInterval) -> String {
+        let total = Int(value)
+        if total < 60 { return "\(total) sec" }
+        return total % 60 == 0 ? "\(total / 60) min" : "\(total / 60) min \(total % 60) sec"
     }
 
     // MARK: Focus Sound
 
     private var focusSoundCard: some View {
         SettingsGroup("Focus Sound",
-                      footer: "Plays calm ambient audio so iOS keeps AirPods posture tracking active in the background and when your screen locks.") {
+                      footer: "Calm audio that keeps posture tracking on when your screen locks.") {
             ToggleRow(icon: store.settings.focusSoundKind.symbol, tint: companionTint,
-                      title: "Background Focus Sound", isOn: settings.focusSoundEnabled)
+                      title: "Focus Sound", isOn: settings.focusSoundEnabled)
             RowDivider()
-            HStack(spacing: 8) {
-                ForEach(FocusSoundKind.allCases) { kind in
-                    let selected = store.settings.focusSoundKind == kind
-                    Button {
-                        var updated = store.settings
-                        updated.focusSoundKind = kind
-                        store.updateSettings(updated)
-                        Haptics.tap()
-                    } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: kind.symbol)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(selected ? Theme.leafInk : Theme.subText)
-                            Text(kind.title)
-                                .font(Theme.rounded(.caption, .semibold))
-                                .foregroundStyle(selected ? Theme.leafInk : Theme.ink)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.72)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 54)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 6)
-                        .background(
-                            selected ? Theme.greenLight : Theme.paper.opacity(0.6),
-                            in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
-                                .stroke(selected ? Theme.green : Theme.hairline, lineWidth: selected ? 1.5 : 1)
-                        )
-                    }
-                    .buttonStyle(SitwellPress())
-                    .accessibilityLabel(kind.title)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            RowDivider()
-            SliderRow(icon: "speaker.wave.2.fill", tint: companionTint, title: "Sound volume",
-                      value: "\(Int((store.settings.focusSoundVolume * 100).rounded()))%",
-                      binding: settings.focusSoundVolume,
-                      range: PostureSettings.minFocusSoundVolume...PostureSettings.maxFocusSoundVolume,
-                      step: 0.05)
-            RowDivider()
-            ToggleRow(icon: "music.note.list", tint: companionTint,
-                      title: "Mix with other audio", isOn: settings.focusSoundMixWithOthers)
-            RowDivider()
-            ToggleRow(icon: "bell.and.waves.left.and.right.fill", tint: companionTint,
-                      title: "Gentle posture chime", isOn: settings.focusSoundPostureChime)
+            linkRow("slider.horizontal.3", title: "Sound & volume",
+                    subtitle: store.settings.focusSoundKind.title) { showFocusSound = true }
         }
     }
 
-    // MARK: Reminders
+    // MARK: Help
 
-    private var remindersCard: some View {
-        SettingsGroup("Reminders", footer: "Delivery and sound follow iPhone Settings.") {
-            ToggleRow(icon: "figure.stand", tint: Theme.coin, title: "Slouch reminders", isOn: settings.alertBanner)
-            RowDivider()
-            ToggleRow(icon: "airpods", tint: Theme.coin, title: "Session start & end", isOn: settings.sessionNotices)
-            RowDivider()
-            ToggleRow(icon: "iphone.radiowaves.left.and.right", tint: Theme.coin, title: "Vibrate while the app is open",
-                      isOn: settings.alertHaptics)
-        }
-    }
-
-    private var legalCard: some View {
-        SettingsGroup("Help & legal") {
+    private var helpCard: some View {
+        SettingsGroup("Help & privacy") {
             legalLink("questionmark.circle", title: "Support", destination: AppLinks.support)
             RowDivider()
             legalLink("hand.raised", title: "Privacy Policy", destination: AppLinks.privacy)
             RowDivider()
             legalLink("doc.text", title: "Terms of Use", destination: AppLinks.terms)
+            if ads.needsPrivacyOptions && !store.premium.isPremiumActive {
+                RowDivider()
+                linkRow("megaphone", title: "Ad privacy choices") {
+                    Task { await ads.showPrivacyOptions() }
+                }
+            }
+            // Friends is paused. Anyone who turned it on can still control or delete it.
+            if social.isFriendsEnabled {
+                RowDivider()
+                linkRow("person.2", title: "Friends sharing & data") { showFriends = true }
+            }
         }
     }
 
+    private var friendsSheet: some View {
+        NavigationStack {
+            ScrollView {
+                FriendSettingsPanel()
+                    .padding(Theme.screenPadding)
+            }
+            .background(AppBackground())
+            .navigationTitle("Friends")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { showFriends = false }.bold() }
+            }
+        }
+        .environmentObject(store)
+        .environmentObject(social)
+        .onChange(of: social.isFriendsEnabled) { _, enabled in if !enabled { showFriends = false } }
+    }
+
     private func legalLink(_ icon: String, title: String, destination: URL) -> some View {
-        Button {
+        linkRow(icon, title: title) {
             webDestination = InAppWebDestination(title: title, url: destination)
-        } label: {
-            RowLabel(icon: icon, tint: Theme.subText, title: title) {
+        }
+    }
+
+    private func linkRow(_ icon: String, title: String, subtitle: String? = nil,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            RowLabel(icon: icon, tint: Theme.subText, title: title, subtitle: subtitle) {
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.subText)
@@ -645,30 +670,6 @@ fileprivate struct SliderRow: View {
     let binding: Binding<Double>
     let range: ClosedRange<Double>
     let step: Double
-    var centeredAt: Double? = nil
-
-    private var sliderBinding: Binding<Double> {
-        guard let centeredAt else { return binding }
-        let maxValue = range.upperBound
-        return Binding(
-            get: {
-                let value = min(max(binding.wrappedValue, range.lowerBound), maxValue)
-                if value <= centeredAt {
-                    return 0.5 * (value - range.lowerBound) / max(centeredAt - range.lowerBound, 0.001)
-                }
-                return 0.5 + 0.5 * (value - centeredAt) / max(maxValue - centeredAt, 0.001)
-            },
-            set: { position in
-                let value: Double
-                if position <= 0.5 {
-                    value = range.lowerBound + (position / 0.5) * (centeredAt - range.lowerBound)
-                } else {
-                    value = centeredAt + ((position - 0.5) / 0.5) * (maxValue - centeredAt)
-                }
-                binding.wrappedValue = (value / step).rounded() * step
-            }
-        )
-    }
 
     var body: some View {
         VStack(spacing: -4) {
@@ -680,15 +681,7 @@ fileprivate struct SliderRow: View {
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(tint.opacity(0.12), in: Capsule())
             }
-            Group {
-                if centeredAt == nil {
-                    Slider(value: sliderBinding, in: range, step: step)
-                } else {
-                    // Nonlinear centered sliders snap to `step` inside `sliderBinding.set`,
-                    // avoiding coarse `step / upperBound` quantization jumps.
-                    Slider(value: sliderBinding, in: 0...1)
-                }
-            }
+            Slider(value: binding, in: range, step: step)
                 .tint(tint)
                 .padding(.leading, 58)
                 .padding(.trailing, 14)
@@ -696,6 +689,56 @@ fileprivate struct SliderRow: View {
                 .accessibilityLabel(title)
                 .accessibilityValue(value)
         }
+    }
+}
+
+/// A setting with a few plain choices. The current value is always shown, so a saved
+/// value that isn't one of the choices stays visible until another is picked.
+private struct ChoiceRow: View {
+    let title: String
+    let value: String
+    let choices: [(label: String, value: Double)]
+    @Binding var selection: Double
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title)
+                    .font(Theme.rounded(.body, .medium))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text(value)
+                    .font(Theme.rounded(.subheadline, .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.subText)
+            }
+            layout {
+                ForEach(choices, id: \.value) { choice in
+                    let selected = selection == choice.value
+                    let shape = RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
+                    Button {
+                        if !selected { Haptics.tap() }
+                        selection = choice.value
+                    } label: {
+                        Text(choice.label)
+                            .font(Theme.rounded(.subheadline, .semibold))
+                            .foregroundStyle(selected ? Theme.leafInk : Theme.ink)
+                            .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
+                            .background(selected ? Theme.greenLight : Theme.paper.opacity(0.6), in: shape)
+                            .overlay(shape.strokeBorder(selected ? Theme.green : Theme.hairline,
+                                                        lineWidth: selected ? 1.5 : 1))
+                    }
+                    .buttonStyle(SitwellPress())
+                    .accessibilityLabel("\(title), \(choice.label)")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 }
 

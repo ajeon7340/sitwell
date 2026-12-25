@@ -21,6 +21,10 @@ struct CompanionScene: View, Equatable {
     var characterVerticalOffset: CGFloat = 0
     var characterWidthFraction: CGFloat = 0.64
     var characterHeightFraction: CGFloat = 0.91
+    /// Strips at the top and bottom edge that hold overlaid labels. With
+    /// `fillsContainer`, the companion is fitted between them.
+    var topClearance: CGFloat = 0
+    var bottomClearance: CGFloat = 0
     /// Home owns an explicit responsive height and should fill the full card width.
     /// Compact tiles keep the authored 1.25 aspect ratio to derive their own height.
     var fillsContainer = false
@@ -44,6 +48,8 @@ struct CompanionScene: View, Equatable {
         lhs.characterVerticalOffset == rhs.characterVerticalOffset &&
         lhs.characterWidthFraction == rhs.characterWidthFraction &&
         lhs.characterHeightFraction == rhs.characterHeightFraction &&
+        lhs.topClearance == rhs.topClearance &&
+        lhs.bottomClearance == rhs.bottomClearance &&
         lhs.fillsContainer == rhs.fillsContainer &&
         lhs.backgroundColor == rhs.backgroundColor
     }
@@ -62,10 +68,11 @@ struct CompanionScene: View, Equatable {
     private var sceneCanvas: some View {
         GeometryReader { geometry in
             let width = geometry.size.width * characterWidthFraction
-            let fittedHeight = min(width / OtterSprite.aspect, geometry.size.height * characterHeightFraction)
-            // The visible soles are about 93% down the image. Keep them on the
-            // clearing when the banner or the available card height changes.
-            let groundOffset = geometry.size.height * 0.34 - fittedHeight * 0.43
+            let placement = Self.placement(
+                containerHeight: geometry.size.height,
+                preferredHeight: min(width / OtterSprite.aspect, geometry.size.height * characterHeightFraction),
+                topClearance: topClearance, bottomClearance: bottomClearance)
+            let fittedHeight = placement.height
             sprite
                 .frame(width: width, height: fillsContainer ? fittedHeight : geometry.size.height * 0.84)
                 .background(alignment: .bottom) {
@@ -75,9 +82,21 @@ struct CompanionScene: View, Equatable {
                             .padding(.bottom, fittedHeight * 0.041)
                     }
                 }
-                .offset(y: characterVerticalOffset + (fillsContainer ? groundOffset : 0))
+                .offset(y: characterVerticalOffset + (fillsContainer ? placement.offset : 0))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: fillsContainer ? .center : .bottom)
         }
+    }
+
+    /// Height of the sprite image and its vertical offset from the container's centre.
+    static func placement(containerHeight: CGFloat, preferredHeight: CGFloat,
+                          topClearance: CGFloat, bottomClearance: CGFloat) -> (height: CGFloat, offset: CGFloat) {
+        let room = max(0, containerHeight - topClearance - bottomClearance)
+        let height = min(preferredHeight, room)
+        // The visible soles are about 93% down the image. Keep them on the
+        // clearing, unless that would push the image into a label strip.
+        let grounded = containerHeight * 0.84 - height * 0.93
+        let top = min(max(grounded, topClearance), containerHeight - bottomClearance - height)
+        return (height, top + height / 2 - containerHeight / 2)
     }
 
     private var sprite: some View {

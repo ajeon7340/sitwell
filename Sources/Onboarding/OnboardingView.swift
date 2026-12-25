@@ -72,7 +72,7 @@ struct OnboardingView: View {
                                 case .access:
                                     DeviceAccessControls(access: $access, inSettings: false)
                                 case .wake:
-                                    Label("Daily goal · 60 min upright", systemImage: "target")
+                                    Label("Daily goal · \(Int(store.settings.dailyUprightGoalMinutes)) min upright", systemImage: "target")
                                         .font(Theme.rounded(.subheadline, .semibold))
                                         .foregroundStyle(Theme.leafInk)
                                         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -244,7 +244,7 @@ struct OnboardingView: View {
     private func illustration(height: CGFloat, width: CGFloat) -> some View {
         let maximum = min(width * 0.90, 310)
         let reserved: CGFloat = switch step {
-        case .access: 350
+        case .access: 400
         case .nudges: 386
         case .posture: 350
         case .wake, .name: 225
@@ -310,7 +310,7 @@ struct OnboardingView: View {
                     badge: { $0.isRecommended ? "Default" : nil }) { ($0.label, "\($0.rawValue)°") }
             options("Repeat after", OnboardingNudges.Frequency.allCases,
                     selection: $nudges.frequency) { ($0.label, $0 == .grandma ? "1 min" : "\($0.rawValue) sec") }
-            Text("You can fine-tune sensitivity and hold time anytime in Settings.")
+            Text("You can change reminders and your daily goal anytime in Settings.")
                 .font(Theme.rounded(.footnote, .medium))
                 .foregroundStyle(Theme.subText)
                 .multilineTextAlignment(.center)
