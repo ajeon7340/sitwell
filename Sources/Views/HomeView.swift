@@ -8,6 +8,9 @@ struct HomeView: View {
     @EnvironmentObject private var premium: PremiumStore
     @Environment(\.companionTint) private var companionTint
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Measured heights of the two labels on the companion scene.
+    @State private var statusPillHeight: CGFloat = 26
+    @State private var namePillHeight: CGFloat = 26
     @State private var showConnectHeadphones = false
     @State private var bannerVisible = false
     @State private var recalibrating = false
@@ -194,6 +197,8 @@ struct HomeView: View {
         .shadow(color: Theme.ink.opacity(0.035), radius: 0, x: 0, y: 1)
     }
 
+    private static let heroPillInset: CGFloat = 6
+
     private func hero(minimumHeight: CGFloat) -> some View {
         let heroBorderColor: Color = isSlouchingNow
             ? Theme.warn
@@ -210,6 +215,8 @@ struct HomeView: View {
                        characterVerticalOffset: 0,
                        characterWidthFraction: bannerVisible ? 0.68 : 0.87,
                        characterHeightFraction: bannerVisible ? 0.70 : 0.91,
+                       topClearance: statusPillHeight + Self.heroPillInset + 2,
+                       bottomClearance: namePillHeight + Self.heroPillInset + 2,
                        fillsContainer: true,
                        backgroundColor: companionTint.opacity(0.08))
             .equatable()
@@ -227,11 +234,17 @@ struct HomeView: View {
                     // produced ghosted text in a screen recording.
                     .animation(.easeInOut(duration: 0.15), value: isSlouchingNow)
             )
-            .overlay(alignment: .topLeading) {
+            .overlay(alignment: .top) {
                 StatusPill(text: heroStatus, color: statusColor)
-                    .padding(10)
+                    .minimumScaleFactor(0.7)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { statusPillHeight = $0 }
+                    // Capped so the labels leave room for the companion; the
+                    // card below repeats the status at the full text size.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .padding(.horizontal, 10)
+                    .padding(.top, Self.heroPillInset)
             }
-            .overlay(alignment: .bottomTrailing) {
+            .overlay(alignment: .bottom) {
                 Button {
                     turtleNameDraft = store.game.companionName
                     showTurtleNamePrompt = true
@@ -241,6 +254,7 @@ struct HomeView: View {
                             .font(Theme.rounded(.caption, .bold))
                             .foregroundStyle(Theme.ink)
                             .lineLimit(1).truncationMode(.tail)
+                            .minimumScaleFactor(0.7)
                         Image(systemName: "pencil")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Theme.subText)
@@ -249,12 +263,15 @@ struct HomeView: View {
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Theme.card.opacity(0.94), in: Capsule())
                     .overlay(Capsule().stroke(Theme.hairline, lineWidth: 1))
-                    .frame(maxWidth: 148, minHeight: 44, alignment: .trailing)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { namePillHeight = $0 }
+                    .padding(.bottom, Self.heroPillInset)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .bottom)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(SitwellPress())
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .accessibilityLabel("Rename \(store.game.companionName)")
-                .padding(.trailing, 10)
+                .padding(.horizontal, 10)
             }
             .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .onTapGesture { openUprightSetup() }

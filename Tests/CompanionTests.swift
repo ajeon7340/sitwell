@@ -125,3 +125,28 @@ final class CompanionTests: XCTestCase {
         XCTAssertEqual(OtterSprite.name(turtle, "Wake", visible), "TurtlePosture24")
     }
 }
+
+/// Today's status and name labels sit above and below the companion.
+@MainActor
+final class CompanionPlacementTests: XCTestCase {
+    func testCompanionStaysBetweenTheLabelStrips() {
+        for container in [168.0, 224, 240, 420] as [CGFloat] {
+            for preferred in [90.0, container * 0.70, container * 0.91] as [CGFloat] {
+                let p = CompanionScene.placement(containerHeight: container, preferredHeight: preferred,
+                                                 topClearance: 34, bottomClearance: 34)
+                let top = container / 2 + p.offset - p.height / 2
+                XCTAssertGreaterThanOrEqual(top, 34 - 0.001)
+                XCTAssertLessThanOrEqual(top + p.height, container - 34 + 0.001)
+                XCTAssertLessThanOrEqual(p.height, preferred)
+            }
+        }
+    }
+
+    func testRoomyCardKeepsTheCompanionOnTheClearing() {
+        let p = CompanionScene.placement(containerHeight: 400, preferredHeight: 200,
+                                         topClearance: 34, bottomClearance: 34)
+        XCTAssertEqual(p.height, 200)
+        let top = 400 / 2 + p.offset - p.height / 2
+        XCTAssertEqual(top + p.height * 0.93, 400 * 0.84, accuracy: 0.001)
+    }
+}
