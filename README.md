@@ -25,6 +25,9 @@ Simulator dev flags (Debug builds; pass with `SIMCTL_CHILD_` prefix to `simctl l
 | `SC_SEED=1` | Skip onboarding with a sample companion, stars, calendar data, and the demo friends. No permission prompts. |
 | `SC_NO_AIRPODS=1` | Simulated source stays disconnected (Today shows Connect AirPods) |
 | `SC_SHEET=invite` | Open the invite sheet on the Friends tab |
+| `SC_SHEET=premium` | With `SC_TAB=3`, open the Premium page |
+| `SC_STORE=trial\|notrial\|monthly\|none\|loading\|active` | Show that state of the Premium page without the store (`StoreKit/*.storekit` only loads when run from Xcode) |
+| `SC_SESSIONS=1\|empty` | With `SC_TAB=2`, add sample session graphs, or show the empty Analytics state |
 | `SC_ONBOARD=access\|wake\|name\|nudges` | Jump to an onboarding step (fresh install) |
 | `SC_SIM_SLOUCH_AFTER=n` | Simulated source slouches 30° after n seconds |
 

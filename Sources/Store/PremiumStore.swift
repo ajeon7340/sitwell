@@ -18,6 +18,8 @@ final class PremiumStore: ObservableObject {
     /// settings screen name the plan and its localized price after purchase.
     @Published private(set) var activeProductID: String?
     @Published private(set) var isLoading = false
+    /// Products whose free trial this Apple Account can still start.
+    @Published private(set) var trialEligibleIDs: Set<String> = []
     @Published var message: String?
 
     #if DEBUG
@@ -29,10 +31,60 @@ final class PremiumStore: ObservableObject {
     /// Settings so the real Premium analytics are testable without StoreKit.
     var isPremiumActive: Bool {
         #if DEBUG
-        return hasPremiumAccess || debugPremiumOverride
+        return hasPremiumAccess || debugPremiumOverride || Self.debugState == "active"
         #else
         return hasPremiumAccess
         #endif
+    }
+
+    /// The plans to show, yearly first.
+    var offers: [PremiumPlans.Offer] {
+        #if DEBUG
+        if let fixture = debugOffers { return fixture }
+        #endif
+        return [Self.yearlyID, Self.monthlyID].compactMap { id in
+            guard let product = products.first(where: { $0.id == id }) else { return nil }
+            let isYearly = id == Self.yearlyID
+            let period = product.subscription.map { PremiumPlans.Length($0.subscriptionPeriod) }
+                ?? PremiumPlans.Length(isYearly ? .year : .month, 1)
+            var trial: PremiumPlans.Length?
+            if trialEligibleIDs.contains(id), let offer = product.subscription?.introductoryOffer,
+               offer.paymentMode == .freeTrial {
+                trial = PremiumPlans.Length(offer.period, times: offer.periodCount)
+            }
+            return PremiumPlans.Offer(
+                id: id, price: product.price, displayPrice: product.displayPrice,
+                perMonth: isYearly ? (product.price / 12).formatted(product.priceFormatStyle) : nil,
+                period: period, trial: trial)
+        }
+    }
+
+    #if DEBUG
+    /// SC_STORE=trial|notrial|monthly|none|loading|active shows that state of the Premium page
+    /// in the simulator, where local StoreKit files only load when run from Xcode.
+    static let debugState = ProcessInfo.processInfo.environment["SC_STORE"]
+
+    private var debugOffers: [PremiumPlans.Offer]? {
+        guard let state = Self.debugState else { return nil }
+        let trial: PremiumPlans.Length? = state == "notrial" ? nil : .init(.week, 2)
+        let yearly = PremiumPlans.Offer(id: Self.yearlyID, price: 20, displayPrice: "$20.00",
+                                        perMonth: "$1.67", period: .init(.year, 1), trial: trial)
+        let monthly = PremiumPlans.Offer(id: Self.monthlyID, price: Decimal(199) / 100, displayPrice: "$1.99",
+                                         perMonth: nil, period: .init(.month, 1), trial: trial)
+        switch state {
+        case "none", "loading": return []
+        case "monthly": return [monthly]
+        default: return [yearly, monthly]
+        }
+    }
+    #endif
+
+    /// True while the plan list is being fetched or a purchase is running.
+    var isBusy: Bool {
+        #if DEBUG
+        if Self.debugState == "loading" { return true }
+        #endif
+        return isLoading
     }
 
     var activeProduct: Product? {
@@ -77,6 +129,7 @@ final class PremiumStore: ObservableObject {
         // and a failure would pop up later over an unrelated screen. The plan sheet shows
         // "Subscription unavailable" with Retry while `products` is empty.
         if let loaded = try? await Product.products(for: Self.productIDs) {
+            trialEligibleIDs = await Self.trialEligible(loaded)
             products = loaded.sorted { $0.price < $1.price }
         }
         await entitlementRefresh
@@ -102,6 +155,11 @@ final class PremiumStore: ObservableObject {
         } catch {
             message = "Purchase couldn't be completed. Please try again."
         }
+    }
+
+    func purchase(productID: String) async {
+        guard let product = products.first(where: { $0.id == productID }) else { return }
+        await purchase(product)
     }
 
     func restore() async {
@@ -140,10 +198,36 @@ final class PremiumStore: ObservableObject {
         self.activeProductID = activeProductID
         hasPremiumAccess = activeProductID != nil
         didCheckEntitlements = true
+        // Buying either plan uses up the trial for the whole subscription group.
+        if !products.isEmpty { trialEligibleIDs = await Self.trialEligible(products) }
+    }
+
+    private static func trialEligible(_ products: [Product]) async -> Set<String> {
+        var eligible: Set<String> = []
+        for product in products {
+            guard let subscription = product.subscription,
+                  subscription.introductoryOffer?.paymentMode == .freeTrial,
+                  await subscription.isEligibleForIntroOffer else { continue }
+            eligible.insert(product.id)
+        }
+        return eligible
     }
 
     private func verified<T>(_ result: VerificationResult<T>) -> T? {
         guard case .verified(let value) = result else { return nil }
         return value
+    }
+}
+
+extension PremiumPlans.Length {
+    init(_ period: Product.SubscriptionPeriod, times: Int = 1) {
+        let count = period.value * times
+        switch period.unit {
+        case .day: self.init(.day, count)
+        case .week: self.init(.week, count)
+        case .month: self.init(.month, count)
+        case .year: self.init(.year, count)
+        @unknown default: self.init(.month, count)
+        }
     }
 }

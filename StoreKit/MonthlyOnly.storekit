@@ -1,0 +1,46 @@
+{
+  "identifier": "5E000002",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {},
+  "subscriptionGroups": [
+    {
+      "id": "2F000001",
+      "localizations": [],
+      "name": "Sitwell Premium",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "1.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6000000001",
+          "introductoryOffer": {
+            "internalID": "6000000002",
+            "numberOfPeriods": 1,
+            "paymentMode": "free",
+            "subscriptionPeriod": "P2W"
+          },
+          "localizations": [
+            {
+              "description": "Unlock deeper posture insights and trends.",
+              "displayName": "Sitwell Premium",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "ee.diem.sitwell.premium.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Sitwell Premium Monthly",
+          "subscriptionGroupID": "2F000001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

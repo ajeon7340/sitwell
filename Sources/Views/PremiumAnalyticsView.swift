@@ -4,12 +4,12 @@ import Charts
 /// Posture totals first, with patterns and individual sessions available on demand.
 struct PremiumAnalyticsView: View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject var store: AppStore
     @EnvironmentObject private var premium: PremiumStore
     @EnvironmentObject private var ads: SitwellAds
     @Environment(\.companionTint) private var companionTint
-    @State private var showsTodayDetails = false
-    @State private var showsSessions = false
+    @State private var showsAllSessions = false
     @State private var selectedFreeDay: Date?
     @State private var showsManagement = false
     @ScaledMetric(relativeTo: .largeTitle) private var metricSize = 58
@@ -20,9 +20,6 @@ struct PremiumAnalyticsView: View {
     @State private var usesCustomRange = false
     @State private var customStartDate = Calendar.current.date(byAdding: .day, value: -6, to: Date()) ?? Date()
     @State private var customEndDate = Date()
-    /// An explicit day selector keeps the high-level trend simple while letting people
-    /// inspect every session that made up a particular day.
-    @State private var selectedDetailDay = Date()
 
     private var hasAnalyticsAccess: Bool {
         ads.canViewAnalytics(with: premium)
@@ -61,7 +58,12 @@ struct PremiumAnalyticsView: View {
     private var analyticsLog: [String: DayRecord] {
         // Never fabricate a posture history. Locked analytics can obscure Premium values,
         // but all visible charts and empty states come from the user's actual sessions.
-        store.dailyLog
+        #if DEBUG
+        // SC_SESSIONS=empty shows the first-run state for screenshots; the simulator
+        // starts tracking by itself, so clearing the saved log isn't enough.
+        if ProcessInfo.processInfo.environment["SC_SESSIONS"] == "empty" { return [:] }
+        #endif
+        return store.dailyLog
     }
 
     private var hasPostureTime: Bool {
@@ -90,6 +92,10 @@ struct PremiumAnalyticsView: View {
                             .padding(.bottom, 24)
                     }
                     .scrollIndicators(.hidden)
+                    #if DEBUG
+                    // SC_SCROLL=bottom opens scrolled to the end, for screenshots.
+                    .defaultScrollAnchor(ProcessInfo.processInfo.environment["SC_SCROLL"] == "bottom" ? .bottom : .top)
+                    #endif
                 }
             }
         }
@@ -104,12 +110,15 @@ struct PremiumAnalyticsView: View {
                 store.resetAnalytics()
                 selectedRange = .sevenDays
                 usesCustomRange = false
-                selectedDetailDay = Date()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This permanently removes your locally saved posture totals, session graphs, and trends. Your settings, purchases, and Friends data stay unchanged.")
         }
+        .sheet(isPresented: $showsAllSessions) { allSessionsSheet }
+        #if DEBUG
+        .onAppear { applyDebugData() }
+        #endif
         .task {
             if premium.products.isEmpty && !premium.isPremiumActive {
                 await premium.refresh()
@@ -132,32 +141,14 @@ struct PremiumAnalyticsView: View {
                         .foregroundStyle(Theme.subText)
                 }
 
-                if hasAnyTracking {
-                    overviewCard
-                    if stats.trackedSeconds > 0 {
-                        trendCard
-                        patternAndRecoveryCard
-                    }
-                    if !embedded {
-                        DisclosureGroup(isExpanded: $showsTodayDetails) {
-                            todayDetails
-                        } label: {
-                            Text("Today's details")
-                                .font(Theme.rounded(.subheadline, .bold))
-                                .foregroundStyle(Theme.ink)
-                        }
-                        .cardStyle(14)
-                    }
-                    DisclosureGroup(isExpanded: $showsSessions) {
-                        selectedDayDetails
-                            .padding(.top, 10)
-                    } label: {
-                        Text("Sessions by date")
-                            .font(Theme.rounded(.subheadline, .bold))
-                            .foregroundStyle(Theme.ink)
-                    }
-                    .cardStyle(14)
+                overviewCard
+                if stats.trackedSeconds > 0 {
+                    // One day is already the summary above; a chart of it adds nothing.
+                    if days.count > 1 { trendCard }
+                    leanCard
+                    insightsCard
                 }
+                sessionsSection
             }
 
             if !embedded && hasAnyTracking {
@@ -210,13 +201,15 @@ struct PremiumAnalyticsView: View {
                 }
                 .accessibilityElement(children: .combine)
 
+                if let change = AnalyticsInsights.uprightChange(days: days, log: analyticsLog, calendar: cal) {
+                    changeLabel(change)
+                }
+
                 postureShareBar(uprightShare)
 
-                VStack(spacing: 7) {
-                    metricRow("Upright", value: Self.duration(uprightTime), tint: Theme.green)
-                    metricRow("Leaning", value: Self.duration(stats.slouchSeconds), tint: Theme.warn)
-                    Divider()
-                    metricRow("Total tracked", value: Self.duration(total))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { shareKey(uprightTime) }
+                    VStack(alignment: .leading, spacing: 4) { shareKey(uprightTime) }
                 }
             } else {
                 Text("No posture time recorded for these dates.")
@@ -225,6 +218,30 @@ struct PremiumAnalyticsView: View {
             }
         }
         .cardStyle(16)
+    }
+
+    @ViewBuilder private func shareKey(_ uprightTime: Double) -> some View {
+        keyLabel("\(Self.duration(uprightTime)) upright", tint: Theme.green)
+        keyLabel("\(Self.duration(stats.slouchSeconds)) leaning", tint: Theme.warn)
+    }
+
+    private func keyLabel(_ text: String, tint: Color) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(tint).frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(text).font(Theme.rounded(.footnote, .semibold)).monospacedDigit()
+        }
+    }
+
+    private func changeLabel(_ points: Int) -> some View {
+        let length = days.count == 1 ? "day" : "\(days.count) days"
+        let amount = "\(abs(points)) point\(abs(points) == 1 ? "" : "s")"
+        let text = points == 0
+            ? "Same as the previous \(length)"
+            : "\(amount) \(points > 0 ? "higher" : "lower") than the previous \(length)"
+        return Label(text, systemImage: points == 0 ? "equal" : points > 0 ? "arrow.up.right" : "arrow.down.right")
+            .font(Theme.rounded(.footnote, .bold))
+            .foregroundStyle(points > 0 ? Theme.greenText : points < 0 ? Theme.warnText : Theme.subText)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func postureShareBar(_ share: Double) -> some View {
@@ -280,47 +297,22 @@ struct PremiumAnalyticsView: View {
         .accessibilityValue(activeRangeTitle)
     }
 
-    private var todayDetails: some View {
-        let today = PostureStats.advancedSummary(for: PostureStats.lastDays(1, calendar: cal), in: analyticsLog)
-        let corrections = today.selfCorrections + today.nudgeRecoverySeconds.count
-
-        return VStack(spacing: 10) {
-            if today.trackedSeconds > 0 {
-                if today.averageSlouchRun > 0 && today.averageTimeBeforeSlouch > 0 {
-                    metricRow("Upright before leaning", value: Self.duration(today.averageTimeBeforeSlouch))
-                    if today.averageTimeBeforeSlouch >= 120 {
-                        metricRow("Try checking in after",
-                                  value: Self.duration(max(60, today.averageTimeBeforeSlouch - 180)))
-                    }
-                }
-                metricRow("Leans per hour", value: today.slouchesPerHour.formatted(.number.precision(.fractionLength(1))))
-                metricRow("Typical lean", value: today.averageSlouchRun > 0 ? Self.duration(today.averageSlouchRun) : "—")
-                metricRow("Time to sit upright after a nudge",
-                          value: today.nudgeRecoverySeconds.isEmpty ? "—" : Self.duration(today.averageRecoverySeconds))
-                metricRow("Corrected without a nudge",
-                          value: corrections == 0 ? "—" : today.selfCorrectionRate.formatted(.percent.precision(.fractionLength(0))))
-            } else {
-                Text("No posture time recorded today.")
-                    .font(Theme.rounded(.subheadline))
-                    .foregroundStyle(Theme.subText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(.top, 12)
-    }
-
     private func metricRow(_ title: String, value: String, tint: Color? = nil) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if let tint {
-                Circle().fill(tint).frame(width: 8, height: 8).accessibilityHidden(true)
+        let dot = tint.map { Circle().fill($0).frame(width: 8, height: 8).accessibilityHidden(true) }
+        let name = Text(title).foregroundStyle(Theme.subText)
+        let amount = Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(Theme.ink)
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                dot
+                name.lineLimit(1)
+                Spacer(minLength: 6)
+                amount.lineLimit(1)
             }
-            Text(title)
-                .foregroundStyle(Theme.subText)
-            Spacer(minLength: 6)
-            Text(value)
-                .fontWeight(.semibold)
-                .monospacedDigit()
-                .foregroundStyle(Theme.ink)
+            VStack(alignment: .leading, spacing: 1) {
+                name
+                amount
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(Theme.rounded(.subheadline))
         .accessibilityElement(children: .combine)
@@ -341,50 +333,57 @@ struct PremiumAnalyticsView: View {
         .padding(.vertical, 2)
     }
 
-    private var selectedDayDetails: some View {
-        let record = analyticsLog[DayKey.key(for: selectedDetailDay)]
-        let hasPostureData = (record?.good ?? 0) + (record?.bad ?? 0) > 0
-        // A running trace appears immediately; short traces are removed when they end.
-        // Newest first keeps the active or most recent session in front.
-        let sessions = record?.headMotionSessions
-            .filter(\.isVisibleInAnalytics)
-            .sorted { $0.startedAt > $1.startedAt } ?? []
-        let savedSessionCount = sessions.filter(\.qualifiesForSavedSession).count
-        let liveSessionCount = sessions.filter { $0.endedAt == nil }.count
+    /// The latest sessions in full; the rest are one tap away.
+    private var sessionsSection: some View {
+        let sessions = AnalyticsInsights.sessions(in: analyticsLog)
 
-        return VStack(alignment: .leading, spacing: 13) {
-            HStack(spacing: 8) {
-                Text("Day")
-                    .font(Theme.rounded(.caption, .bold))
-                    .foregroundStyle(Theme.subText)
-                DatePicker("Tracking day", selection: $selectedDetailDay,
-                           in: ...Date(), displayedComponents: .date)
-                    .labelsHidden()
-                    .datePickerStyle(.compact)
-                    .tint(Theme.green)
-                Spacer(minLength: 4)
-                Text(liveSessionCount > 0
-                     ? "Tracking live"
-                     : "\(savedSessionCount) session\(savedSessionCount == 1 ? "" : "s")")
-                    .font(Theme.rounded(.caption2, .heavy))
-                    .foregroundStyle(Theme.greenText)
-            }
-
-            if (hasPostureData || !sessions.isEmpty), let record {
-                if hasPostureData {
-                    metricRow("Upright", value: record.goodShare.formatted(.percent.precision(.fractionLength(0))), tint: Theme.green)
-                    metricRow("Tracked", value: Self.duration(record.good + record.bad))
-                    metricRow("Nudges", value: record.nudgeCount.formatted())
-                }
-                if sessions.isEmpty {
-                    headMotionCaptureHint
-                } else {
-                    HeadMotionSessionPager(sessions: sessions)
-                }
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Recent sessions")
+                .font(Theme.rounded(.headline, .semibold))
+                .accessibilityAddTraits(.isHeader)
+            if sessions.isEmpty {
+                headMotionCaptureHint
             } else {
-                selectedDayEmptyState
+                ForEach(sessions.prefix(Self.recentSessionCount)) { datedSession($0) }
+                if sessions.count > Self.recentSessionCount {
+                    Button("Show all \(sessions.count) sessions") { showsAllSessions = true }
+                        .buttonStyle(QuietButtonStyle())
+                }
             }
         }
+        .cardStyle(16)
+    }
+
+    private static let recentSessionCount = 2
+
+    private func datedSession(_ session: HeadMotionSession) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(session.startedAt, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                .font(Theme.rounded(.caption, .bold))
+                .foregroundStyle(Theme.subText)
+            HeadMotionSessionCard(session: session)
+        }
+    }
+
+    private var allSessionsSheet: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 14) {
+                    ForEach(AnalyticsInsights.sessions(in: analyticsLog)) { datedSession($0) }
+                }
+                .padding(Theme.screenPadding)
+            }
+            .background(Theme.paper)
+            .navigationTitle("All sessions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showsAllSessions = false }
+                }
+            }
+        }
+        .foregroundStyle(Theme.ink)
+        .tint(Theme.ink)
     }
 
     private var headMotionCaptureHint: some View {
@@ -420,18 +419,6 @@ struct PremiumAnalyticsView: View {
         .cardStyle(16)
     }
 
-    private var selectedDayEmptyState: some View {
-        VStack(spacing: 7) {
-            Image(systemName: "calendar")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Theme.subText)
-            Text("No session on this day")
-                .font(Theme.rounded(.subheadline, .semibold))
-                .foregroundStyle(Theme.ink)
-        }
-        .frame(maxWidth: .infinity, minHeight: 112)
-    }
-
     // Keep this range independent of paid date filters, including after a day pass expires.
     private var weeklySnapshot: some View {
         let week = PostureStats.lastDays(7, calendar: cal)
@@ -441,10 +428,13 @@ struct PremiumAnalyticsView: View {
         let upright = records.reduce(0) { $0 + $1.good }
         let tracked = upright + records.reduce(0) { $0 + $1.bad }
         return VStack(alignment: .leading, spacing: 16) {
-            HStack {
+            let header = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout())
+            header {
                 Text(selected?.formatted(.dateTime.weekday(.wide).month().day()) ?? "Last 7 days")
                     .font(Theme.display(.headline))
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 if selected == nil {
                     Group { Text(week.first.map { $0.formatted(.dateTime.month(.abbreviated).day()) } ?? "") + Text(" – ") + Text(Date.now, format: .dateTime.month(.abbreviated).day()) }.font(Theme.rounded(.caption, .medium)).foregroundStyle(Theme.subText)
                 } else {
@@ -508,6 +498,8 @@ struct PremiumAnalyticsView: View {
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
+            // Seven columns can't grow with the largest text; each day still has a spoken label.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             HStack(spacing: 16) {
                 Label { Text("Upright") } icon: { Circle().fill(companionTint).frame(width: 11, height: 11) }
                 Label { Text("Leaning") } icon: { Circle().fill(Theme.warnLight).frame(width: 11, height: 11) }
@@ -518,36 +510,50 @@ struct PremiumAnalyticsView: View {
     }
 
     private var analyticsAccessCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Detailed analytics", systemImage: "lock.fill")
-                .font(Theme.display(.headline))
-            Text("See session graphs, recovery times and longer trends.")
-                .font(Theme.rounded(.subheadline, .medium))
-                .foregroundStyle(Theme.subText)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                HStack(spacing: -4) {
+                    ForEach([Species.otter, .turtle, .fox]) { species in
+                        Image(Avatar(species: species).headImage)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(4)
+                            .frame(width: 44, height: 44)
+                            .background(Theme.paper, in: Circle())
+                    }
+                }
+                .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                Image(systemName: "lock.fill")
+                    .foregroundStyle(Theme.subText)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Detailed analytics")
+                    .font(Theme.display(.title3))
+                    .accessibilityAddTraits(.isHeader)
+                Text("See session graphs, recovery times and longer trends.")
+                    .font(Theme.rounded(.subheadline, .medium))
+                    .foregroundStyle(Theme.subText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button { showPlan = true } label: {
+                Text("Explore Premium")
+            }
+            .buttonStyle(ChunkyButtonStyle())
             if premium.allowsAds && ads.isRewardConfigured {
                 Button {
                     Task { await ads.watchForAnalytics(with: premium) }
                 } label: {
                     Label(ads.isLoadingReward || ads.isPreparing ? "Loading video…" : "Watch an ad to unlock today",
                           systemImage: "play.circle.fill")
-                        .font(Theme.rounded(.subheadline, .bold))
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .foregroundStyle(Theme.card)
-                        .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
+                        .multilineTextAlignment(.center)
+                        .frame(minHeight: 24)
                 }
-                .buttonStyle(SitwellPress())
+                .buttonStyle(QuietButtonStyle())
                 .disabled(ads.isLoadingReward || ads.isPreparing)
                 .accessibilityHint("Access lasts until midnight.")
             }
-            Button { showPlan = true } label: {
-                HStack(spacing: 5) {
-                    Text("Explore Premium")
-                    Image(systemName: "chevron.right").font(.caption.bold())
-                }
-                .font(Theme.rounded(.subheadline, .semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(SitwellPress())
         }
         .cardStyle(16)
     }
@@ -576,25 +582,28 @@ struct PremiumAnalyticsView: View {
         .accessibilityHint("Permanently deletes locally saved posture history after confirmation.")
     }
 
-    private var patternAndRecoveryCard: some View {
+    @ViewBuilder private var leanCard: some View {
         let typicalLean = stats.averageSlouchRun
         let timeBeforeLean = stats.averageTimeBeforeSlouch
+        let resolved = stats.selfCorrections + stats.nudgeRecoverySeconds.count
 
-        return VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("When you tend to lean")
                 .font(Theme.rounded(.headline, .semibold))
                 .accessibilityAddTraits(.isHeader)
             if typicalLean > 0 {
                 if timeBeforeLean > 0 {
-                    metricRow("Before you start leaning", value: Self.duration(timeBeforeLean))
+                    metricRow("Upright before leaning", value: Self.duration(timeBeforeLean))
                 }
-                metricRow("How long a lean lasts", value: Self.duration(typicalLean))
-                if timeBeforeLean >= 120 {
-                    Divider()
-                    Label("Try an upright check-in after \(Self.duration(max(60, timeBeforeLean - 180))).",
-                          systemImage: "lightbulb")
-                        .font(Theme.rounded(.footnote, .medium))
-                        .foregroundStyle(Theme.subText)
+                metricRow("A lean lasts", value: Self.duration(typicalLean))
+                metricRow("Leans per hour",
+                          value: stats.slouchesPerHour.formatted(.number.precision(.fractionLength(1))))
+                if !stats.nudgeRecoverySeconds.isEmpty {
+                    metricRow("Sitting up after a nudge", value: Self.duration(stats.averageRecoverySeconds))
+                }
+                if resolved > 0 {
+                    metricRow("Fixed without a nudge",
+                              value: stats.selfCorrectionRate.formatted(.percent.precision(.fractionLength(0))))
                 }
             } else {
                 Text("A pattern will appear after Sitwell records longer posture changes.")
@@ -603,6 +612,37 @@ struct PremiumAnalyticsView: View {
             }
         }
         .cardStyle(16)
+    }
+
+    @ViewBuilder private var insightsCard: some View {
+        let insights = AnalyticsInsights.insights(days: days, log: analyticsLog)
+        if !insights.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(insights.indices, id: \.self) { index in
+                    switch insights[index] {
+                    case .checkIn(let after, let checkIn):
+                        insightRow("lightbulb.fill",
+                                   "You usually start leaning after about \(Self.duration(after)). A check-in around \(Self.duration(checkIn)) may help.")
+                    case .bestDay(let date, let share):
+                        insightRow("star.fill",
+                                   "Your most upright day was \(date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())), at \(share.formatted(.percent.precision(.fractionLength(0)))).")
+                    }
+                }
+            }
+            .cardStyle(16)
+        }
+    }
+
+    private func insightRow(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: symbol)
+                .foregroundStyle(Theme.coin)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(Theme.rounded(.subheadline, .medium))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var trendCard: some View {
@@ -624,6 +664,8 @@ struct PremiumAnalyticsView: View {
                     "Leaning": Theme.warn
                 ])
                 .chartLegend(position: .bottom, alignment: .leading)
+                // A few seconds of tracking would otherwise repeat "0 min" up the axis.
+                .chartYScale(domain: 0...max(4, trendPeakMinutes * 1.1))
                 .chartYAxis {
                     AxisMarks(position: .leading) { value in
                         AxisGridLine().foregroundStyle(Theme.hairline)
@@ -640,7 +682,8 @@ struct PremiumAnalyticsView: View {
                     AxisMarks(values: trendAxisDates) { value in
                         AxisGridLine().foregroundStyle(Theme.hairline)
                         AxisTick().foregroundStyle(Theme.hairline)
-                        AxisValueLabel {
+                        // At large text a label may be wider than its day.
+                        AxisValueLabel(collisionResolution: typeSize.isAccessibilitySize ? .disabled : .automatic) {
                             if let date = value.as(Date.self) {
                                 Text(date, format: .dateTime.month(.defaultDigits).day())
                                     .font(Theme.rounded(.caption2).monospacedDigit())
@@ -650,6 +693,8 @@ struct PremiumAnalyticsView: View {
                     }
                 }
                 .frame(height: 216)
+                // Seven dates can't fit at the largest sizes.
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .accessibilityLabel("Daily minutes upright and leaning")
             } else {
                 Text("Your chart will appear after your first tracking sessions.")
@@ -662,6 +707,12 @@ struct PremiumAnalyticsView: View {
         .cardStyle(16)
     }
 
+    private var trendPeakMinutes: Double {
+        Dictionary(grouping: trendPoints, by: \.date).values
+            .map { $0.reduce(0) { $0 + $1.minutes } }
+            .max() ?? 0
+    }
+
     private var trendPoints: [PatternPoint] {
         dailyTrendPoints(days)
     }
@@ -670,7 +721,7 @@ struct PremiumAnalyticsView: View {
     /// short analysis window contains only one or two active sessions.
     private var trendAxisDates: [Date] {
         let activeDates = Array(Set(trendPoints.map { cal.startOfDay(for: $0.date) })).sorted()
-        let maxLabels = days.count <= 7 ? 7 : 5
+        let maxLabels = typeSize.isAccessibilitySize ? 3 : days.count <= 7 ? 7 : 5
         guard activeDates.count > maxLabels else { return activeDates }
         let step = Int(ceil(Double(activeDates.count) / Double(maxLabels)))
         var labels = activeDates.enumerated().compactMap { index, date in
@@ -700,6 +751,28 @@ struct PremiumAnalyticsView: View {
         let minutes: Double
         var id: String { "\(date.timeIntervalSince1970)-\(kind)" }
     }
+
+    #if DEBUG
+    /// SC_SESSIONS=1 adds sample session graphs to seeded data, for screenshots.
+    private func applyDebugData() {
+        switch ProcessInfo.processInfo.environment["SC_SESSIONS"] {
+        case "1" where AnalyticsInsights.sessions(in: analyticsLog).count < 3:
+            for offset in 0..<3 {
+                let start = Date().addingTimeInterval(Double(-offset) * 86_400 - 3_600)
+                let points = (0..<90).map { i in
+                    HeadMotionSession.Point(elapsed: Double(i) * 10,
+                                            forwardDegrees: 6 + 9 * max(0, sin(Double(i + offset * 7) / 9)),
+                                            lateralDegrees: 0)
+                }
+                store.dailyLog[DayKey.key(for: start), default: DayRecord()].headMotionSessions
+                    .append(HeadMotionSession(startedAt: start, endedAt: start.addingTimeInterval(900),
+                                              points: points))
+            }
+        default:
+            break
+        }
+    }
+    #endif
 
     private static func duration(_ seconds: Double) -> String {
         if seconds == 0 { return "0 min" }

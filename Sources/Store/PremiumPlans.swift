@@ -1,0 +1,70 @@
+import Foundation
+
+/// The pure parts of the Premium page: which plan is selected, what yearly saves,
+/// and how the trial and price are worded. Kept free of StoreKit types so they can be tested.
+enum PremiumPlans {
+    /// A length of time as the store describes it: a trial or a billing period.
+    struct Length: Equatable {
+        enum Unit: String { case day, week, month, year }
+        var unit: Unit
+        var count: Int
+
+        init(_ unit: Unit, _ count: Int) {
+            // The store may describe two weeks as 14 days.
+            if unit == .day && count >= 7 && count % 7 == 0 {
+                self.unit = .week
+                self.count = count / 7
+            } else {
+                self.unit = unit
+                self.count = count
+            }
+        }
+
+        /// "2 weeks", "1 month".
+        var text: String { "\(count) \(unit.rawValue)\(count == 1 ? "" : "s")" }
+        /// "per year", "every 3 months".
+        var perText: String { count == 1 ? "per \(unit.rawValue)" : "every \(text)" }
+    }
+
+    /// One plan as the page shows it.
+    struct Offer: Identifiable, Equatable {
+        var id: String
+        /// The billed amount, for comparing plans.
+        var price: Decimal
+        var displayPrice: String
+        /// The same price split by twelve, for the yearly plan only.
+        var perMonth: String?
+        var period: Length
+        /// The free trial this account can still start; nil means none is offered or it was used.
+        var trial: Length?
+    }
+
+    /// Whole percent saved by paying yearly instead of twelve times monthly, rounded down
+    /// so it is never overstated. Nil when a price is missing or there is no saving.
+    static func savingPercent(monthly: Decimal?, yearly: Decimal?) -> Int? {
+        guard let monthly, let yearly, monthly > 0, yearly > 0 else { return nil }
+        let fullYear = monthly * 12
+        var percent = (fullYear - yearly) / fullYear * 100
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &percent, 0, .down)
+        let value = NSDecimalNumber(decimal: rounded).intValue
+        return value >= 1 ? value : nil
+    }
+
+    /// The person's choice if that plan is available, otherwise yearly, otherwise whatever loaded.
+    static func selection(choice: String?, available: [String], preferred: String) -> String? {
+        if let choice, available.contains(choice) { return choice }
+        return available.contains(preferred) ? preferred : available.first
+    }
+
+    static func buttonTitle(trial: Length?, price: String, period: Length) -> String {
+        trial == nil ? "Subscribe for \(price) \(period.perText)" : "Start free trial"
+    }
+
+    /// The sentence shown right by the button.
+    static func terms(trial: Length?, price: String, period: Length) -> String {
+        let renewal = "Renews automatically until cancelled."
+        guard let trial else { return "\(price) \(period.perText). \(renewal)" }
+        return "Free for \(trial.text), then \(price) \(period.perText). \(renewal)"
+    }
+}

@@ -207,6 +207,9 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Tests
+      # Local StoreKit products for the simulator and tests; never part of the app.
+      - path: StoreKit
+        buildPhase: resources
     dependencies:
       - target: Sitwell
     settings:
@@ -225,3 +228,4 @@ schemes:
         - SitwellTests
     run:
       config: Debug
+      storeKitConfiguration: StoreKit/Sitwell.storekit
