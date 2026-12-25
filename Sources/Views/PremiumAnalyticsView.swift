@@ -518,36 +518,50 @@ struct PremiumAnalyticsView: View {
     }
 
     private var analyticsAccessCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Detailed analytics", systemImage: "lock.fill")
-                .font(Theme.display(.headline))
-            Text("See session graphs, recovery times and longer trends.")
-                .font(Theme.rounded(.subheadline, .medium))
-                .foregroundStyle(Theme.subText)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                HStack(spacing: -12) {
+                    ForEach([Species.otter, .turtle, .fox]) { species in
+                        Image(Avatar(species: species).headImage)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(4)
+                            .frame(width: 44, height: 44)
+                            .background(Theme.paper, in: Circle())
+                    }
+                }
+                .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                Image(systemName: "lock.fill")
+                    .foregroundStyle(Theme.subText)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Detailed analytics")
+                    .font(Theme.display(.title3))
+                    .accessibilityAddTraits(.isHeader)
+                Text("See session graphs, recovery times and longer trends.")
+                    .font(Theme.rounded(.subheadline, .medium))
+                    .foregroundStyle(Theme.subText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button { showPlan = true } label: {
+                Text("Explore Premium")
+            }
+            .buttonStyle(ChunkyButtonStyle())
             if premium.allowsAds && ads.isRewardConfigured {
                 Button {
                     Task { await ads.watchForAnalytics(with: premium) }
                 } label: {
                     Label(ads.isLoadingReward || ads.isPreparing ? "Loading video…" : "Watch an ad to unlock today",
                           systemImage: "play.circle.fill")
-                        .font(Theme.rounded(.subheadline, .bold))
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .foregroundStyle(Theme.card)
-                        .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
+                        .multilineTextAlignment(.center)
+                        .frame(minHeight: 24)
                 }
-                .buttonStyle(SitwellPress())
+                .buttonStyle(QuietButtonStyle())
                 .disabled(ads.isLoadingReward || ads.isPreparing)
                 .accessibilityHint("Access lasts until midnight.")
             }
-            Button { showPlan = true } label: {
-                HStack(spacing: 5) {
-                    Text("Explore Premium")
-                    Image(systemName: "chevron.right").font(.caption.bold())
-                }
-                .font(Theme.rounded(.subheadline, .semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(SitwellPress())
         }
         .cardStyle(16)
     }
