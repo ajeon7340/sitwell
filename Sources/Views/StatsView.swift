@@ -578,18 +578,15 @@ struct CalendarView: View {
 
     private func dayCell(_ day: Int) -> some View {
         let date = cal.date(byAdding: .day, value: day - 1, to: monthStart) ?? monthStart
-        let rec = store.dailyLog[DayKey.key(for: date)]
-        let kind = rec?.kind ?? .neutral
+        let rec = store.record(for: date)
         let today = cal.isDateInToday(date)
         let future = cal.startOfDay(for: date) > cal.startOfDay(for: Date())
         let goalReached = rec?.metDailyGoal == true
-        let (bg, fg): (Color, Color) = {
-            switch kind {
-            case .neutral: return (Theme.paper, Theme.subText)
-            case .good:    return (Theme.green, Theme.card)
-            case .bad:     return (Theme.warn, Theme.card)
-            }
-        }()
+        // Fill = upright time / measured time. A day with nothing measured stays plain
+        // paper, so it can't be mistaken for a measured day with no upright time.
+        let measured = (rec?.activeSeconds ?? 0) > 0
+        let share = rec?.goodShare ?? 0
+        let fg = measured ? Theme.card : Theme.subText
 
         return Button {
             selectedDay = date
@@ -599,7 +596,19 @@ struct CalendarView: View {
                 .foregroundStyle(fg)
                 .frame(maxWidth: .infinity)
                 .frame(height: 40)
-                .background(bg, in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
+                .background {
+                    ZStack(alignment: .bottom) {
+                        measured ? Theme.warn : Theme.paper
+                        if measured {
+                            GeometryReader { geo in
+                                Theme.green
+                                    .frame(height: geo.size.height * share)
+                                    .frame(maxHeight: .infinity, alignment: .bottom)
+                            }
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
+                }
                 .overlay(
                     RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
                         .stroke(selectedDay.map { cal.isDate($0, inSameDayAs: date) } == true
@@ -628,23 +637,19 @@ struct CalendarView: View {
 
     private func dayDescription(_ date: Date, _ rec: DayRecord?, goalReached: Bool) -> String {
         let name = longDate(date)
-        guard let rec else { return "\(name), not tracked" }
-        let goalNote = goalReached ? ", one-hour upright goal reached" : ""
-        switch rec.kind {
-        case .neutral: return "\(name), not enough tracking\(goalNote)"
-        case .good: return "\(name), mostly sitting tall, \(Int(rec.goodShare * 100)) percent sitting tall\(goalNote)"
-        case .bad: return "\(name), mostly slouching, \(Int(rec.goodShare * 100)) percent sitting tall\(goalNote)"
-        }
+        guard let rec, rec.activeSeconds > 0 else { return "\(name), 0 percent, not measured" }
+        let goalNote = goalReached ? ", daily goal met" : ""
+        return "\(name), \(rec.uprightSummary), \(rec.uprightPercent) percent\(goalNote)"
     }
 
     private var legend: some View {
         HStack(spacing: 10) {
-            legendDot(Theme.paper, "No data")
+            legendDot(Theme.paper, "Not measured")
             legendDot(Theme.green, "Upright")
             legendDot(Theme.warn, "Leaning")
             HStack(spacing: 4) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.coin)
-                Text("1h goal")
+                Text("Goal met")
             }
         }
         .font(Theme.rounded(.caption2, .semibold))
@@ -688,7 +693,7 @@ struct CalendarDayDetailSheet: View {
     let date: Date
     /// Calendar keeps this detail inline; sheet presentation remains available for deep links.
     var inline = false
-    private var record: DayRecord? { store.dailyLog[DayKey.key(for: date)] }
+    private var record: DayRecord? { store.record(for: date) }
     private var goalReached: Bool { record?.metDailyGoal == true }
 
     var body: some View {
@@ -716,17 +721,16 @@ struct CalendarDayDetailSheet: View {
                         Text(dayTitle)
                             .font(Theme.display(.title2))
                             .foregroundStyle(Theme.ink)
-                        Text(record.map { CalendarView.duration($0.good + $0.bad) + " tracked" } ?? "Daily summary")
+                        Text("Upright share of measured time")
                             .font(Theme.rounded(.caption, .medium))
                             .foregroundStyle(Theme.subText)
                     }
                     Spacer()
-                    if let record, record.good + record.bad > 0 {
-                        Text(record.goodShare, format: .percent.precision(.fractionLength(0)))
-                            .font(Theme.display(.title2))
-                            .foregroundStyle(Theme.leafInk)
-                            .accessibilityLabel("Upright percentage")
-                    }
+                    Text("\(record?.uprightPercent ?? 0)%")
+                        .font(Theme.display(.title2))
+                        .monospacedDigit()
+                        .foregroundStyle((record?.activeSeconds ?? 0) > 0 ? Theme.leafInk : Theme.subText)
+                        .accessibilityLabel("\(record?.uprightPercent ?? 0) percent upright")
                     if !inline {
                         Button { dismiss() } label: {
                             Image(systemName: "xmark")
@@ -740,20 +744,20 @@ struct CalendarDayDetailSheet: View {
                     }
                 }
 
-                if let record, record.good + record.bad > 0 {
-                    HStack {
-                        Text("\(CalendarView.duration(record.good)) upright")
-                        Spacer()
-                        Text("\(CalendarView.duration(record.bad)) leaning")
-                    }
-                    .font(Theme.rounded(.subheadline, .semibold))
-                    ProgressView(value: record.dailyGoalProgress)
+                if let record, record.activeSeconds > 0 {
+                    Text(record.uprightSummary)
+                        .font(Theme.rounded(.headline, .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.ink)
+                    ProgressView(value: record.goodShare)
                         .tint(Theme.green)
-                        .accessibilityLabel("Daily upright goal")
-                    Label(goalReached ? "One hour upright" : "\(Int(record.good / 60)) of 60 upright minutes",
-                          systemImage: goalReached ? "checkmark.circle.fill" : "target")
-                        .font(Theme.rounded(.footnote, .semibold))
-                        .foregroundStyle(Theme.leafInk)
+                        .accessibilityHidden(true)
+                    // The goal is a separate mark; it never changes the ratio above.
+                    if goalReached {
+                        Label("Daily goal met (\(Int(record.goalMinutes)) min)", systemImage: "checkmark.circle.fill")
+                            .font(Theme.rounded(.footnote, .semibold))
+                            .foregroundStyle(Theme.coinText)
+                    }
                     if ads.canViewAnalytics(with: premium) {
                         Divider().padding(.vertical, 2)
                         VStack(alignment: .leading, spacing: 4) {
@@ -776,7 +780,7 @@ struct CalendarDayDetailSheet: View {
                         }
                     }
                 } else {
-                    Label("No posture tracked on this day", systemImage: "calendar")
+                    Label("No time measured on this day", systemImage: "calendar")
                         .font(Theme.rounded(.subheadline, .semibold))
                         .foregroundStyle(Theme.subText)
                         .frame(maxWidth: .infinity, minHeight: 80, alignment: .center)

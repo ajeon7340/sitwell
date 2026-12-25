@@ -42,6 +42,13 @@ final class SimulatedMotionSource: MotionSource {
 
     func start() {
         timer?.cancel()   // never stack two timers if start() is called twice
+        #if DEBUG
+        // `SC_NO_AIRPODS=1` shows the not-connected screens (screenshots, layout checks).
+        if ProcessInfo.processInfo.environment["SC_NO_AIRPODS"] == "1" {
+            availabilitySubject.send(false)
+            return
+        }
+        #endif
         availabilitySubject.send(true)
         let t = DispatchSource.makeTimerSource(queue: .main)
         t.schedule(deadline: .now() + 0.1, repeating: 0.1)

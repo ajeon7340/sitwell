@@ -50,8 +50,8 @@ struct PostureSettings: Codable, Equatable {
     var sustainedSeconds: TimeInterval = 5
     /// Z — quiet period after an alert before another can fire (0–120s).
     var cooldownSeconds: TimeInterval = 5
-    /// Daily upright target. Retained in saved settings for compatibility.
-    var dailyUprightGoalMinutes: Double = DayRecord.dailyGoalMinutes
+    /// Daily upright target (15–240 minutes). Applies to today and later days.
+    var dailyUprightGoalMinutes: Double = DayRecord.defaultGoalMinutes
 
     var alertHaptics: Bool = true
     var alertSound: Bool = true
@@ -95,7 +95,8 @@ struct PostureSettings: Codable, Equatable {
         thresholdDegrees = try c.decodeIfPresent(Double.self, forKey: .thresholdDegrees) ?? d.thresholdDegrees
         sustainedSeconds = try c.decodeIfPresent(Double.self, forKey: .sustainedSeconds) ?? d.sustainedSeconds
         cooldownSeconds = try c.decodeIfPresent(Double.self, forKey: .cooldownSeconds) ?? d.cooldownSeconds
-        dailyUprightGoalMinutes = try c.decodeIfPresent(Double.self, forKey: .dailyUprightGoalMinutes) ?? d.dailyUprightGoalMinutes
+        dailyUprightGoalMinutes = DayRecord.clampedGoal(
+            try c.decodeIfPresent(Double.self, forKey: .dailyUprightGoalMinutes) ?? d.dailyUprightGoalMinutes)
         alertHaptics = try c.decodeIfPresent(Bool.self, forKey: .alertHaptics) ?? d.alertHaptics
         alertSound = try c.decodeIfPresent(Bool.self, forKey: .alertSound) ?? d.alertSound
         alertBanner = try c.decodeIfPresent(Bool.self, forKey: .alertBanner) ?? d.alertBanner

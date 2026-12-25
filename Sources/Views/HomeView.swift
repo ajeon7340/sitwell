@@ -341,20 +341,20 @@ struct HomeView: View {
         let showAngle = liveState == .good || isSlouchingNow
         let deviation = Int(max(0, store.forwardDeviation))
         let threshold = Int(store.settings.thresholdDegrees)
-        let today = store.dailyLog[DayKey.key(for: Date())]
-        let goodSeconds = today?.good ?? 0
-        let slouchSeconds = today?.bad ?? 0
+        let today = store.todayRecord
+        let goodSeconds = today.good
+        let slouchSeconds = today.bad
         let trackedSeconds = goodSeconds + slouchSeconds
         let goodPercent = trackedSeconds > 0 ? Int((goodSeconds / trackedSeconds * 100).rounded()) : 0
         let streak = PostureStats.currentStreak(in: store.dailyLog)
 
         return VStack(spacing: 10) {
             // Live status strip
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: liveSymbol)
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(statusColor)
-                    .frame(width: 34)
+                    .frame(width: 28)
                     .contentTransition(.symbolEffect(.replace))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -383,7 +383,7 @@ struct HomeView: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
                     .fill(liveAreaColor)
@@ -412,7 +412,7 @@ struct HomeView: View {
             .padding(.vertical, 2)
 
             Divider()
-            dailyGoal(today ?? DayRecord(), streak: streak)
+            dailyGoal(today, streak: streak)
         }
         .cardStyle(14)
     }
@@ -465,7 +465,8 @@ struct HomeView: View {
     }
 
     private func dailyGoal(_ record: DayRecord, streak: Int) -> some View {
-        let minutes = Int(min(DayRecord.dailyGoalMinutes, max(0, record.good / 60)))
+        let goal = Int(record.goalMinutes)
+        let minutes = Int(min(record.goalMinutes, max(0, record.good / 60)))
         let reached = record.metDailyGoal
         return VStack(spacing: 7) {
             HStack(spacing: 8) {
@@ -491,7 +492,7 @@ struct HomeView: View {
                     .background(Theme.coinLight, in: Capsule())
                     .accessibilityLabel("\(streak)-day streak")
                 }
-                Text("\(minutes) / 60 min")
+                Text("\(minutes) / \(goal) min")
                     .font(Theme.rounded(.subheadline, .semibold))
                     .monospacedDigit()
                     .foregroundStyle(Theme.ink)
@@ -504,7 +505,7 @@ struct HomeView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Daily upright goal")
         .accessibilityValue(
-            (reached ? "One hour reached" : "\(minutes) of 60 minutes")
+            (reached ? "\(goal) minute goal reached" : "\(minutes) of \(goal) minutes")
             + (streak > 0 ? ", \(streak)-day streak" : "")
         )
     }
@@ -585,20 +586,20 @@ struct HomeView: View {
             .buttonStyle(SitwellPress())
             .accessibilityLabel("Open Motion settings")
         } else {
-            ZStack {
-                Label("Connect AirPods", systemImage: "airpods")
-                    .font(Theme.rounded(.subheadline, .bold))
-                    .foregroundStyle(Theme.card)
+            HStack(spacing: 6) {
+                Image(systemName: "airpods")
+                Text("Connect AirPods")
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                // Keep Apple's route picker as the hit target across the full button.
-                AirPodsRoutePicker()
-                    .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-                    .opacity(0.02)
+                    .minimumScaleFactor(0.8)
             }
+            .font(Theme.rounded(.subheadline, .bold))
+            .foregroundStyle(Theme.card)
             .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 8)
             .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+            // Apple's route picker is the hit target. As an overlay it takes the
+            // button's size; on its own it has no height limit and stretches the button.
+            .overlay(AirPodsRoutePicker().opacity(0.02))
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Connect AirPods")
         }
@@ -1059,7 +1060,7 @@ struct TurtleNamePrompt: View {
 }
 
 /// Quick sheet from Today to choose a Focus Soundscape, volume, and background chime.
-private struct FocusSoundSheet: View {
+struct FocusSoundSheet: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.companionTint) private var companionTint
     @Environment(\.dismiss) private var dismiss

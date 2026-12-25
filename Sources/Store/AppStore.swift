@@ -268,6 +268,9 @@ final class AppStore: ObservableObject {
             settings.notificationsEnabled = false   // no system alert over screenshots
             settings.alertBanner = false
             settings.sessionNotices = false
+            if let goal = ProcessInfo.processInfo.environment["SC_GOAL"].flatMap(Double.init) {
+                settings.dailyUprightGoalMinutes = DayRecord.clampedGoal(goal)
+            }
             if ProcessInfo.processInfo.environment["SC_FOCUS_SOUND"] == "1" {
                 settings.focusSoundEnabled = true
             }
@@ -1029,7 +1032,7 @@ final class AppStore: ObservableObject {
         let now = Date()
         let key = DayKey.key(for: now)
         var rec = dailyLog[key] ?? DayRecord()
-        rec.uprightGoalMinutes = DayRecord.dailyGoalMinutes
+        rec.uprightGoalMinutes = settings.dailyUprightGoalMinutes
         let wasMet = rec.metDailyGoal
         rec.good += good
         rec.bad += bad
@@ -1128,24 +1131,38 @@ final class AppStore: ObservableObject {
                                           goodStreaks: [420, 640, 300],
                                           slouchStreaks: [40, 75], nudgeCount: 2,
                                           nudgeRecoverySeconds: [18, 24], selfCorrections: 1,
-                                          uprightGoalMinutes: DayRecord.dailyGoalMinutes)
+                                          uprightGoalMinutes: settings.dailyUprightGoalMinutes)
             case 1:
                 dailyLog[key] = DayRecord(good: 300, bad: 1200,
                                           goodStreaks: [180, 240],
                                           slouchStreaks: [120, 90, 60], nudgeCount: 3,
                                           nudgeRecoverySeconds: [52, 88], selfCorrections: 0,
-                                          uprightGoalMinutes: DayRecord.dailyGoalMinutes)
+                                          uprightGoalMinutes: settings.dailyUprightGoalMinutes)
             default:
-                dailyLog[key] = DayRecord(good: 900, bad: 600,
+                dailyLog[key] = DayRecord(good: 2520, bad: 780,
                                           goodStreaks: [300, 180],
                                           slouchStreaks: [180, 240], nudgeCount: 2,
                                           nudgeRecoverySeconds: [35], selfCorrections: 1,
-                                          uprightGoalMinutes: DayRecord.dailyGoalMinutes)
+                                          uprightGoalMinutes: settings.dailyUprightGoalMinutes)
             }
         }
         save()
     }
     #endif
+
+    /// A day's totals. Today always carries the current goal, even before anything was
+    /// tracked; other days keep the goal saved with them.
+    func record(for date: Date) -> DayRecord? {
+        var record = dailyLog[DayKey.key(for: date)]
+        if DayKey.key(for: date) == DayKey.key(for: Date()) {
+            record?.uprightGoalMinutes = settings.dailyUprightGoalMinutes
+        }
+        return record
+    }
+
+    var todayRecord: DayRecord {
+        record(for: Date()) ?? DayRecord(uprightGoalMinutes: settings.dailyUprightGoalMinutes)
+    }
 
     var todayGoodSeconds: TimeInterval {
         dailyLog[DayKey.key(for: Date())]?.good ?? 0
@@ -1154,6 +1171,13 @@ final class AppStore: ObservableObject {
     func updateSettings(_ newValue: PostureSettings) {
         var normalized = newValue
         normalized.focusSoundVolume = PostureSettings.clampedFocusSoundVolume(normalized.focusSoundVolume)
+        normalized.dailyUprightGoalMinutes = DayRecord.clampedGoal(normalized.dailyUprightGoalMinutes)
+        // A new goal applies from today. Earlier days keep the goal saved with them.
+        let todayKey = DayKey.key(for: Date())
+        if normalized.dailyUprightGoalMinutes != settings.dailyUprightGoalMinutes, var today = dailyLog[todayKey] {
+            today.uprightGoalMinutes = normalized.dailyUprightGoalMinutes
+            dailyLog[todayKey] = today
+        }
         settings = normalized
         engine.update(settings: normalized)
         social.nudgeCooldown = normalized.nudgeCooldownMinutes * 60
@@ -1210,7 +1234,7 @@ final class AppStore: ObservableObject {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("sitwell-state-v1.json")
     }()
-    nonisolated private static let saveQueue = DispatchQueue(label: "sitwell.save", qos: .utility)
+    nonisolated static let saveQueue = DispatchQueue(label: "sitwell.save", qos: .utility)
 
     func save() {
         let snap = Snapshot(game: game, look: preferredLook,
@@ -1261,7 +1285,9 @@ final class AppStore: ObservableObject {
             restoredSettings.sustainedSeconds = 5
             restoredSettings.cooldownSeconds = 5
         }
-        restoredSettings.dailyUprightGoalMinutes = DayRecord.dailyGoalMinutes
+        // These two never had a switch in the app; keep them on so none can be stuck off.
+        restoredSettings.notificationsEnabled = true
+        restoredSettings.alertSound = true
         settings = restoredSettings
         dailyLog = Self.compactingPastTraces(snap.dailyLog ?? [:])
 

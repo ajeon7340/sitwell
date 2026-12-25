@@ -51,12 +51,12 @@ final class GameStateTests: XCTestCase {
     }
 
     func testDailyGoalCountsOnlyUprightTime() {
-        XCTAssertEqual(DayRecord(good: 1800, bad: 3600, uprightGoalMinutes: 20).dailyGoalProgress, 0.5)
+        XCTAssertEqual(DayRecord(good: 1800, bad: 3600, uprightGoalMinutes: 60).dailyGoalProgress, 0.5)
         XCTAssertFalse(DayRecord(good: 3599).metDailyGoal)
         XCTAssertTrue(DayRecord(good: 3600).metDailyGoal)
     }
 
-    func testProgressCapsAtOneHourWithoutDiscardingExtraTime() {
+    func testProgressCapsAtTheGoalWithoutDiscardingExtraTime() {
         let record = DayRecord(good: 7200)
         XCTAssertEqual(record.dailyGoalProgress, 1)
         XCTAssertEqual(record.good, 7200)

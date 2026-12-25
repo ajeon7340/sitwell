@@ -161,10 +161,32 @@ struct DayRecord: Codable, Equatable {
         return (good / total) > 0.5 ? .good : .bad
     }
 
-    var goodShare: Double { good + bad > 0 ? good / (good + bad) : 0 }
+    var goodShare: Double { activeSeconds > 0 ? good / activeSeconds : 0 }
 
-    static let dailyGoalMinutes = 60.0
-    var dailyGoalProgress: Double { min(1, max(0, good / (Self.dailyGoalMinutes * 60))) }
+    /// Time actually measured: upright plus leaning. Calibrating, paused and
+    /// disconnected time is never recorded. This is the Calendar's denominator.
+    var activeSeconds: Double { good + bad }
+    var uprightPercent: Int { Int((goodShare * 100).rounded()) }
+
+    /// "42 of 55 min upright". Under a minute of measuring is given in seconds.
+    var uprightSummary: String {
+        activeSeconds < 60
+            ? "\(Int(good)) of \(Int(activeSeconds)) sec upright"
+            : "\(Int(good / 60)) of \(Int(activeSeconds / 60)) min upright"
+    }
+
+    /// Goal for days saved without one, and for people who never changed it.
+    static let defaultGoalMinutes = 60.0
+    static let goalRange: ClosedRange<Double> = 15...240
+    static let goalStep = 15.0
+    static func clampedGoal(_ minutes: Double) -> Double {
+        min(goalRange.upperBound, max(goalRange.lowerBound, minutes))
+    }
+
+    /// The goal that applied on this day. Never read from the current setting, so a
+    /// later change can't rewrite whether this day was completed.
+    var goalMinutes: Double { Self.clampedGoal(uprightGoalMinutes ?? Self.defaultGoalMinutes) }
+    var dailyGoalProgress: Double { min(1, max(0, good / (goalMinutes * 60))) }
     var metDailyGoal: Bool { dailyGoalProgress >= 1 }
 
     func reachedUprightGoal(fallbackMinutes: Double) -> Bool {
