@@ -819,6 +819,8 @@ final class AppStore: ObservableObject {
         // Route/reconnect callbacks can request a start twice. Preserve the original
         // session instead of presenting two nearly identical charts.
         guard activeHeadMotionSession == nil else { return }
+        let cleaned = Self.closingAbandonedSessions(dailyLog)
+        if cleaned.changed { dailyLog = cleaned.log }
         let startedAt = Date()
         let id = UUID()
         let dayKey = DayKey.key(for: startedAt)
@@ -1317,9 +1319,35 @@ final class AppStore: ObservableObject {
         restoredSettings.notificationsEnabled = true
         restoredSettings.alertSound = true
         settings = restoredSettings
-        dailyLog = Self.compactingPastTraces(snap.dailyLog ?? [:])
+        let cleaned = Self.closingAbandonedSessions(snap.dailyLog ?? [:])
+        dailyLog = Self.compactingPastTraces(cleaned.log)
 
-        if refund > 0 { save() }   // the refunded pieces are gone from the save: once only
+        if refund > 0 || cleaned.changed { save() }   // persist one-time cleanup/refund
+    }
+
+    /// If the app was force-quit or terminated while tracking, the saved trace still has
+    /// `endedAt == nil` and would otherwise remain "Tracking live" forever in Analytics
+    /// and Recent Sessions. Close any unended traces at their last recorded sample and
+    /// drop sub-minute or empty remnants using the same persistence rule as normal endings.
+    nonisolated static func closingAbandonedSessions(
+        _ log: [String: DayRecord]
+    ) -> (log: [String: DayRecord], changed: Bool) {
+        var result = log
+        var changed = false
+        for (key, record) in log {
+            guard record.headMotionSessions.contains(where: { $0.endedAt == nil }) else { continue }
+            changed = true
+            var updated = record
+            updated.headMotionSessions = record.headMotionSessions.compactMap { session in
+                guard session.endedAt == nil else { return session }
+                var closed = session
+                let lastElapsed = max(0, session.points.last?.elapsed ?? 0)
+                closed.finish(at: session.startedAt.addingTimeInterval(lastElapsed))
+                return closed.qualifiesForSavedSession ? closed : nil
+            }
+            result[key] = updated
+        }
+        return (result, changed)
     }
 
     /// Sessions from earlier days are only ever drawn as a phone-width chart, so they don't

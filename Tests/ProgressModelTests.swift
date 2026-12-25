@@ -82,5 +82,50 @@ final class DayRecordTests: XCTestCase {
         XCTAssertFalse(live.qualifiesForSavedSession)
         XCTAssertTrue(live.isVisibleInAnalytics)
     }
+
+    func testClosingAbandonedSessionsClosesQualifyingTracesAndDropsShortRemnants() {
+        let start = Date(timeIntervalSinceReferenceDate: 50_000)
+        let qualifyingOrphan = HeadMotionSession(
+            startedAt: start,
+            endedAt: nil,
+            points: [
+                .init(elapsed: 0, forwardDegrees: 2, lateralDegrees: 0),
+                .init(elapsed: 180, forwardDegrees: 5, lateralDegrees: 1),
+            ]
+        )
+        let shortOrphan = HeadMotionSession(
+            startedAt: start.addingTimeInterval(300),
+            endedAt: nil,
+            points: [.init(elapsed: 20, forwardDegrees: 3, lateralDegrees: 0)]
+        )
+        let emptyOrphan = HeadMotionSession(
+            startedAt: start.addingTimeInterval(400),
+            endedAt: nil,
+            points: []
+        )
+        let completed = HeadMotionSession(
+            startedAt: start.addingTimeInterval(-600),
+            endedAt: start.addingTimeInterval(-300),
+            points: [.init(elapsed: 0, forwardDegrees: 1, lateralDegrees: 0)]
+        )
+
+        let key = DayKey.key(for: start)
+        let cleaned = AppStore.closingAbandonedSessions([
+            key: DayRecord(headMotionSessions: [completed, qualifyingOrphan, shortOrphan, emptyOrphan])
+        ])
+
+        XCTAssertTrue(cleaned.changed)
+        let sessions = cleaned.log[key]?.headMotionSessions ?? []
+        XCTAssertEqual(sessions.count, 2)
+        XCTAssertTrue(sessions.allSatisfy { $0.endedAt != nil }, "No session may remain Tracking live after restart")
+        XCTAssertEqual(sessions[0], completed)
+        XCTAssertEqual(sessions[1].id, qualifyingOrphan.id)
+        XCTAssertEqual(sessions[1].endedAt, start.addingTimeInterval(180))
+        XCTAssertTrue(sessions[1].qualifiesForSavedSession)
+
+        // Running again on an already-clean log is a no-op.
+        let secondPass = AppStore.closingAbandonedSessions(cleaned.log)
+        XCTAssertFalse(secondPass.changed)
+    }
 }
 
