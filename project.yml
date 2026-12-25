@@ -54,6 +54,7 @@ targets:
           - audio
           - remote-notification
         NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
         GADApplicationIdentifier: "$(SITWELL_ADMOB_APP_ID)"
         SitwellBannerAdUnitID: "$(SITWELL_BANNER_AD_UNIT_ID)"
         SitwellRewardedAdUnitID: "$(SITWELL_REWARDED_AD_UNIT_ID)"

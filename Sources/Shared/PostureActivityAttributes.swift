@@ -8,17 +8,48 @@ import Foundation
 struct PostureActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         enum Posture: String, Codable, Hashable {
-            case calibrating, upright, slouching
+            case calibrating, upright, slouching, paused
         }
 
         var posture: Posture
         /// Whole minutes of good posture accrued this session.
         var goodMinutes: Int
+        /// Active companion species; stored in ContentState so switching companions
+        /// updates the Lock Screen and Dynamic Island immediately mid-session.
+        var species: String
+
+        init(posture: Posture, goodMinutes: Int, species: String = Species.turtle.rawValue) {
+            self.posture = posture
+            self.goodMinutes = goodMinutes
+            self.species = species
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            posture = try container.decode(Posture.self, forKey: .posture)
+            goodMinutes = try container.decode(Int.self, forKey: .goodMinutes)
+            species = try container.decodeIfPresent(String.self, forKey: .species)
+                ?? Species.turtle.rawValue
+        }
+
+        var avatar: Avatar { Avatar(species: Species(rawValue: species) ?? .turtle) }
+
+        /// Compact pose asset bundled in `Widgets/Assets.xcassets` matching the active
+        /// companion and current posture state.
+        func livePoseImageName(isStale: Bool = false) -> String {
+            let prefix = avatar.spritePrefix
+            if isStale { return "\(prefix)LiveResting" }
+            switch posture {
+            case .upright, .calibrating: return "\(prefix)LiveUpright"
+            case .slouching: return "\(prefix)LiveSlouch"
+            case .paused: return "\(prefix)LiveResting"
+            }
+        }
     }
 
     /// When the session began; fixed for the life of one activity (drives the live timer).
     var sessionStart: Date
-    /// Your companion, so the island shows *yours*.
+    /// Initial companion species kept for compatibility and fallback.
     var species: String = Species.turtle.rawValue
 
     var avatar: Avatar { Avatar(species: Species(rawValue: species) ?? .turtle) }

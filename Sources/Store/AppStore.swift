@@ -138,12 +138,26 @@ final class AppStore: ObservableObject {
             postureStateChanged()
             if isTrackingSession {
                 beginWakeTransitionIfNeeded()
-                sessionGoodSeconds = 0   // fresh tally for this session's summary
-                postureLiveActivity.start(species: look.species)
+                let resumedFromGrace = postureLiveActivity.isInDisconnectGrace
+                if !resumedFromGrace {
+                    sessionGoodSeconds = 0   // fresh tally for this session's summary
+                }
+                postureLiveActivity.start(
+                    species: look.species,
+                    initialPosture: currentLiveActivityPosture,
+                    goodMinutes: Int(sessionGoodSeconds / 60)
+                )
                 beginHeadMotionSession()
                 askForNotificationsIfNeeded()
             } else {
-                postureLiveActivity.end()
+                if endingSessionFromDisconnect {
+                    postureLiveActivity.beginDisconnectGrace(
+                        goodMinutes: Int(sessionGoodSeconds / 60),
+                        species: look.species
+                    )
+                } else {
+                    postureLiveActivity.end()
+                }
                 // Drop transient slouch timing so a slouch that straddles the pause isn't
                 // counted as "sustained" across the paused minutes (instant alert on resume).
                 engine.pauseTracking()
@@ -179,6 +193,9 @@ final class AppStore: ObservableObject {
     /// Independent coordinator watchdog. If an iOS route/delegate callback is missed,
     /// silence from the real motion stream still terminates the session.
     private var lastMotionSampleUptime: TimeInterval = 0
+    /// Distinguishes an unexpected AirPods/motion dropout (eligible for Live Activity
+    /// disconnect grace) from an explicit pause/stop.
+    private var endingSessionFromDisconnect = false
     // MARK: Debug
     @Published var usingSimulatedSource: Bool
     let simulatedSource = SimulatedMotionSource()
@@ -332,15 +349,21 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private func updatePostureLiveActivity(ensureRunning: Bool = false) {
-        guard isTrackingSession else { return }
-        let posture: PostureActivityAttributes.ContentState.Posture = switch status {
+    private var currentLiveActivityPosture: PostureActivityAttributes.ContentState.Posture {
+        switch status {
         case .good: .upright
         case .slouching: .slouching
         case .calibrating, .unavailable: .calibrating
         }
+    }
+
+    private func updatePostureLiveActivity(ensureRunning: Bool = false) {
+        guard isTrackingSession else { return }
         let state = PostureActivityAttributes.ContentState(
-            posture: posture, goodMinutes: Int(sessionGoodSeconds / 60))
+            posture: currentLiveActivityPosture,
+            goodMinutes: Int(sessionGoodSeconds / 60),
+            species: look.species.rawValue
+        )
         if ensureRunning { postureLiveActivity.ensureRunning(with: state) }
         postureLiveActivity.update(state)
     }
@@ -370,6 +393,7 @@ final class AppStore: ObservableObject {
         look = nextLook
         OtterSprite.warmActionFrames(for: nextLook.avatar, action: .wake)
         social.profileChanged()
+        updatePostureLiveActivity(ensureRunning: true)
     }
 
     func rename(_ name: String) {
@@ -444,6 +468,7 @@ final class AppStore: ObservableObject {
             focusSound.resumeIfNeeded()
             updateIdleTimer()
         }
+        postureLiveActivity.tickDisconnectGrace()
         updatePostureLiveActivity(ensureRunning: true)
     }
 
@@ -573,7 +598,9 @@ final class AppStore: ObservableObject {
             unavailableSince = Date()   // for the quick-re-wear baseline decision above
             _ = engine.handleUnavailable()
             let wasTracking = isTrackingSession
+            endingSessionFromDisconnect = true
             isTrackingSession = false
+            endingSessionFromDisconnect = false
             NotificationManager.shared.cancelBackgroundLimitNotice()
             if wasTracking && settings.sessionNotices {
                 NotificationManager.shared.fireSessionEnded(goodMinutes: Int(sessionGoodSeconds / 60))
@@ -935,9 +962,10 @@ final class AppStore: ObservableObject {
             case .calibrating, .unavailable:
                 finishAnalyticsRun()                         // don't reward/penalize
             }
-            updatePostureLiveActivity()
+            updatePostureLiveActivity(ensureRunning: true)
         } else {
             finishAnalyticsRun()
+            postureLiveActivity.tickDisconnectGrace()
         }
 
         updateDutyCycle(dt: dt)

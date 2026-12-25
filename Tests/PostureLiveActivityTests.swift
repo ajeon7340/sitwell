@@ -1,0 +1,297 @@
+import ActivityKit
+import XCTest
+@testable import Sitwell
+
+@MainActor
+private final class FakeActivityHandle: PostureActivityHandle {
+    var lifecycleState: LiveActivityLifecycleState = .active
+    private(set) var updates: [ActivityContent<PostureActivityAttributes.ContentState>] = []
+    private(set) var endCalls: [ActivityUIDismissalPolicy] = []
+
+    func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>) async {
+        updates.append(content)
+    }
+
+    func end(dismissalPolicy: ActivityUIDismissalPolicy) async {
+        endCalls.append(dismissalPolicy)
+        lifecycleState = .ended
+    }
+}
+
+@MainActor
+private final class FakeActivityDriver: PostureActivityDriver {
+    var isForegroundActive = true
+    var areActivitiesEnabled = true
+    var nextRequestError: Error?
+    var existing: [FakeActivityHandle] = []
+    private(set) var requestHistory: [(PostureActivityAttributes, ActivityContent<PostureActivityAttributes.ContentState>)] = []
+    private(set) var createdHandles: [FakeActivityHandle] = []
+
+    func existingActivities() -> [any PostureActivityHandle] {
+        existing
+    }
+
+    func request(
+        attributes: PostureActivityAttributes,
+        content: ActivityContent<PostureActivityAttributes.ContentState>
+    ) throws -> any PostureActivityHandle {
+        if let error = nextRequestError {
+            throw error
+        }
+        let handle = FakeActivityHandle()
+        requestHistory.append((attributes, content))
+        createdHandles.append(handle)
+        return handle
+    }
+}
+
+private struct MockActivityError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+final class PostureLiveActivityTests: XCTestCase {
+
+    @MainActor
+    func testDismissedAndEndedActivityRecoversOnForegroundSync() async {
+        var now = Date(timeIntervalSince1970: 1_000)
+        let driver = FakeActivityDriver()
+        let live = PostureLiveActivity(driver: driver, now: { now })
+
+        live.start(species: .turtle)
+        XCTAssertEqual(driver.createdHandles.count, 1)
+        XCTAssertTrue(live.hasLiveActivity)
+
+        // User swipes the Live Activity off the Lock Screen.
+        driver.createdHandles[0].lifecycleState = .dismissed
+        XCTAssertFalse(live.hasLiveActivity)
+
+        // Foreground tick / ensureRunning recreates it instead of staying dead forever.
+        now = now.addingTimeInterval(5)
+        live.ensureRunning(with: .init(posture: .upright, goodMinutes: 3, species: Species.turtle.rawValue))
+        XCTAssertEqual(driver.createdHandles.count, 2)
+        XCTAssertEqual(driver.requestHistory[1].1.state.posture, .upright)
+        XCTAssertEqual(driver.requestHistory[1].1.state.goodMinutes, 3)
+
+        // System ends the activity (e.g. 8-hour limit); next update() in foreground recovers.
+        driver.createdHandles[1].lifecycleState = .ended
+        now = now.addingTimeInterval(5)
+        live.update(.init(posture: .slouching, goodMinutes: 4, species: Species.turtle.rawValue))
+        XCTAssertEqual(driver.createdHandles.count, 3)
+        XCTAssertEqual(driver.requestHistory[2].1.state.posture, .slouching)
+    }
+
+    @MainActor
+    func testInactiveStartRetriesWhenForegroundBecomesActive() {
+        var now = Date(timeIntervalSince1970: 2_000)
+        let driver = FakeActivityDriver()
+        driver.isForegroundActive = false   // simulates .inactive launch or permission dialog
+        let live = PostureLiveActivity(driver: driver, now: { now })
+
+        live.start(species: .turtle)
+        XCTAssertEqual(driver.createdHandles.count, 0)
+        XCTAssertFalse(live.hasLiveActivity)
+
+        // App finishes transitioning to .active; next 1s tick update() creates the activity.
+        now = now.addingTimeInterval(1)
+        driver.isForegroundActive = true
+        live.update(.init(posture: .upright, goodMinutes: 0, species: Species.turtle.rawValue))
+
+        XCTAssertEqual(driver.createdHandles.count, 1)
+        XCTAssertTrue(live.hasLiveActivity)
+        XCTAssertEqual(driver.requestHistory[0].0.sessionStart, Date(timeIntervalSince1970: 2_000))
+    }
+
+    @MainActor
+    func testRequestFailureRecordsErrorAndBacksOffBeforeRetrying() {
+        var now = Date(timeIntervalSince1970: 3_000)
+        let driver = FakeActivityDriver()
+        driver.nextRequestError = MockActivityError(message: "Activity limit reached")
+        let live = PostureLiveActivity(driver: driver, now: { now })
+
+        live.start(species: .turtle)
+        XCTAssertEqual(driver.createdHandles.count, 0)
+        XCTAssertEqual(live.lastError, "Activity limit reached")
+
+        // Still inside 5s retry backoff: even if error cleared, don't hammer ActivityKit every second.
+        driver.nextRequestError = nil
+        now = now.addingTimeInterval(2)
+        live.update(.init(posture: .upright, goodMinutes: 0, species: Species.turtle.rawValue))
+        XCTAssertEqual(driver.createdHandles.count, 0)
+
+        // Past 5s backoff: retries and succeeds, clearing lastError.
+        now = now.addingTimeInterval(4)
+        live.update(.init(posture: .upright, goodMinutes: 0, species: Species.turtle.rawValue))
+        XCTAssertEqual(driver.createdHandles.count, 1)
+        XCTAssertNil(live.lastError)
+    }
+
+    @MainActor
+    func testBackgroundDisconnectGracePreservesActivityAndResumesWithoutRequest() async {
+        var now = Date(timeIntervalSince1970: 4_000)
+        let driver = FakeActivityDriver()
+        let live = PostureLiveActivity(driver: driver, now: { now })
+
+        // Start in foreground, then move to background with Focus Sound running.
+        live.start(species: .turtle)
+        XCTAssertEqual(driver.createdHandles.count, 1)
+        let handle = driver.createdHandles[0]
+        driver.isForegroundActive = false
+
+        // Brief AirPods motion drop in the background enters grace instead of calling end().
+        now = now.addingTimeInterval(10)
+        live.beginDisconnectGrace(goodMinutes: 5, species: .turtle)
+        await live.flushPendingOperations()
+
+        XCTAssertTrue(live.isInDisconnectGrace)
+        XCTAssertTrue(live.hasLiveActivity)
+        XCTAssertTrue(handle.endCalls.isEmpty)
+        XCTAssertEqual(handle.updates.last?.state.posture, .paused)
+        XCTAssertEqual(handle.updates.last?.state.goodMinutes, 5)
+
+        // AirPods reconnect 8 seconds later while still locked in background.
+        now = now.addingTimeInterval(8)
+        live.start(species: .turtle, initialPosture: .upright, goodMinutes: 5)
+        await live.flushPendingOperations()
+
+        XCTAssertFalse(live.isInDisconnectGrace)
+        XCTAssertTrue(live.hasLiveActivity)
+        XCTAssertEqual(driver.createdHandles.count, 1, "Must reuse existing activity in background")
+        XCTAssertEqual(handle.updates.last?.state.posture, .upright)
+    }
+
+    @MainActor
+    func testDisconnectGraceEndsActivityOnceExpired() async {
+        var now = Date(timeIntervalSince1970: 5_000)
+        let driver = FakeActivityDriver()
+        let live = PostureLiveActivity(driver: driver, now: { now })
+
+        live.start(species: .turtle)
+        let handle = driver.createdHandles[0]
+        driver.isForegroundActive = false
+
+        live.beginDisconnectGrace(goodMinutes: 2, species: .turtle)
+        await live.flushPendingOperations()
+
+        // 20s in: still inside 30s grace window.
+        now = now.addingTimeInterval(20)
+        live.tickDisconnectGrace()
+        await live.flushPendingOperations()
+        XCTAssertTrue(handle.endCalls.isEmpty)
+        XCTAssertTrue(live.isInDisconnectGrace)
+
+        // 31s in: grace expired -> cleanly ended.
+        now = now.addingTimeInterval(11)
+        live.tickDisconnectGrace()
+        await live.flushPendingOperations()
+        XCTAssertEqual(handle.endCalls.count, 1)
+        XCTAssertFalse(live.isInDisconnectGrace)
+        XCTAssertFalse(live.hasLiveActivity)
+    }
+
+    @MainActor
+    func testPostureDebounceSuppressesJitterAndThrottlesKeepAlive() async {
+        var now = Date(timeIntervalSince1970: 6_000)
+        let driver = FakeActivityDriver()
+        let live = PostureLiveActivity(driver: driver, now: { now })
+
+        live.start(species: .turtle, initialPosture: .upright, goodMinutes: 0)
+        let handle = driver.createdHandles[0]
+        XCTAssertEqual(driver.requestHistory[0].1.staleDate, now.addingTimeInterval(300))
+
+        // Brief threshold jitter (slouch for 0.5s then back upright): must not push.
+        now = now.addingTimeInterval(3)
+        live.update(.init(posture: .slouching, goodMinutes: 0, species: Species.turtle.rawValue))
+        now = now.addingTimeInterval(0.5)
+        live.update(.init(posture: .upright, goodMinutes: 0, species: Species.turtle.rawValue))
+        await live.flushPendingOperations()
+        XCTAssertEqual(handle.updates.count, 0)
+
+        // Sustained slouch (> 1.5s debounce): pushes once.
+        now = now.addingTimeInterval(2)
+        live.update(.init(posture: .slouching, goodMinutes: 0, species: Species.turtle.rawValue))
+        now = now.addingTimeInterval(1.6)
+        live.update(.init(posture: .slouching, goodMinutes: 0, species: Species.turtle.rawValue))
+        await live.flushPendingOperations()
+        XCTAssertEqual(handle.updates.count, 1)
+        XCTAssertEqual(handle.updates[0].state.posture, .slouching)
+
+        // Unchanged state at +30s and +90s must NOT force keep-alive updates.
+        now = now.addingTimeInterval(30)
+        live.update(.init(posture: .slouching, goodMinutes: 0, species: Species.turtle.rawValue))
+        now = now.addingTimeInterval(60)
+        live.update(.init(posture: .slouching, goodMinutes: 0, species: Species.turtle.rawValue))
+        await live.flushPendingOperations()
+        XCTAssertEqual(handle.updates.count, 1)
+
+        // At +120s keep-alive interval: refreshes staleDate (+300s ahead).
+        now = now.addingTimeInterval(31)
+        live.update(.init(posture: .slouching, goodMinutes: 0, species: Species.turtle.rawValue))
+        await live.flushPendingOperations()
+        XCTAssertEqual(handle.updates.count, 2)
+        XCTAssertEqual(handle.updates[1].staleDate, now.addingTimeInterval(300))
+    }
+
+    @MainActor
+    func testCompanionChangeUpdatesImmediatelyAndPoseAssetNamesMatchStates() async {
+        var now = Date(timeIntervalSince1970: 7_000)
+        let driver = FakeActivityDriver()
+        let live = PostureLiveActivity(driver: driver, now: { now })
+
+        live.start(species: .turtle, initialPosture: .upright, goodMinutes: 1)
+        let handle = driver.createdHandles[0]
+
+        now = now.addingTimeInterval(0.2)
+        live.update(.init(posture: .upright, goodMinutes: 1, species: Species.fox.rawValue))
+        await live.flushPendingOperations()
+
+        XCTAssertEqual(handle.updates.count, 1)
+        XCTAssertEqual(handle.updates[0].state.species, Species.fox.rawValue)
+
+        for species in Species.allCases {
+            let prefix = species.name
+            XCTAssertEqual(
+                PostureActivityAttributes.ContentState(posture: .upright, goodMinutes: 0, species: species.rawValue)
+                    .livePoseImageName(),
+                "\(prefix)LiveUpright"
+            )
+            XCTAssertEqual(
+                PostureActivityAttributes.ContentState(posture: .slouching, goodMinutes: 0, species: species.rawValue)
+                    .livePoseImageName(),
+                "\(prefix)LiveSlouch"
+            )
+            XCTAssertEqual(
+                PostureActivityAttributes.ContentState(posture: .paused, goodMinutes: 0, species: species.rawValue)
+                    .livePoseImageName(),
+                "\(prefix)LiveResting"
+            )
+            XCTAssertEqual(
+                PostureActivityAttributes.ContentState(posture: .upright, goodMinutes: 0, species: species.rawValue)
+                    .livePoseImageName(isStale: true),
+                "\(prefix)LiveResting"
+            )
+        }
+    }
+
+    func testInfoPlistEnablesLiveActivitiesFrequentUpdates() {
+        let supports = Bundle.main.object(forInfoDictionaryKey: "NSSupportsLiveActivities") as? Bool
+        let frequent = Bundle.main.object(forInfoDictionaryKey: "NSSupportsLiveActivitiesFrequentUpdates") as? Bool
+        XCTAssertEqual(supports, true)
+        XCTAssertEqual(frequent, true)
+    }
+
+    func testWidgetExtensionBundlesAllCompanionLivePoseAssets() throws {
+        let pluginsURL = try XCTUnwrap(Bundle.main.builtInPlugInsURL)
+        let widgetURL = pluginsURL.appendingPathComponent("SitwellWidgets.appex")
+        let widgetBundle = try XCTUnwrap(Bundle(url: widgetURL), "SitwellWidgets.appex should be embedded")
+        for species in Species.allCases {
+            for suffix in ["LiveUpright", "LiveSlouch", "LiveResting"] {
+                let name = "\(species.name)\(suffix)"
+                XCTAssertNotNil(
+                    UIImage(named: name, in: widgetBundle, compatibleWith: nil),
+                    "Missing widget live pose asset: \(name)"
+                )
+            }
+        }
+    }
+}

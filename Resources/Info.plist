@@ -39,6 +39,8 @@
 	<string>Sitwell uses head motion from your headphones to detect slouching and remind you to sit up. Motion data stays on your iPhone.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
 	<key>SKAdNetworkItems</key>
 	<array>
 		<dict>

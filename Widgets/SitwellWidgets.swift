@@ -11,45 +11,93 @@ struct SitwellWidgetsBundle: WidgetBundle {
 
 private let goodOnDark = Color(red: 0xB5 / 255, green: 0xCF / 255, blue: 0x9C / 255)
 private let slouchOnDark = Color(red: 0xF0 / 255, green: 0xA0 / 255, blue: 0x7E / 255)
+private let pausedOnDark = Color(red: 0xD8 / 255, green: 0xCE / 255, blue: 0xBF / 255)
+private let calibratingOnDark = Color(red: 0xED / 255, green: 0xE4 / 255, blue: 0xD8 / 255)
 private let inkCard = Color(red: 0x4A / 255, green: 0x38 / 255, blue: 0x2E / 255)
+private let slouchCard = Color(red: 0x5B / 255, green: 0x35 / 255, blue: 0x29 / 255)
 
 private extension ActivityViewContext where Attributes == PostureActivityAttributes {
+    var isActivelyTracking: Bool {
+        !isStale && state.posture != .paused
+    }
+
+    var isSlouching: Bool {
+        !isStale && state.posture == .slouching
+    }
+
     var postureLabel: String {
-        if isStale { return "Open Sitwell to check tracking" }
+        if isStale { return "Paused · Open Sitwell" }
         switch state.posture {
         case .calibrating: return "Calibrating"
         case .upright: return "Sitting tall"
         case .slouching: return "Sit tall"
+        case .paused: return "Waiting for AirPods"
+        }
+    }
+
+    var lockScreenSubtitle: String {
+        if isStale { return "Open Sitwell to resume tracking" }
+        switch state.posture {
+        case .calibrating: return "Hold upright for a moment"
+        case .upright: return "Great posture · keep it up"
+        case .slouching: return "Lift your head and lengthen"
+        case .paused: return "Reconnecting AirPods…"
         }
     }
 
     var statusColor: Color {
-        if isStale { return .white.opacity(0.68) }
+        if isStale { return pausedOnDark.opacity(0.85) }
         switch state.posture {
-        case .calibrating: return .white.opacity(0.85)
+        case .calibrating: return calibratingOnDark
         case .upright: return goodOnDark
         case .slouching: return slouchOnDark
+        case .paused: return pausedOnDark
         }
+    }
+
+    var cardTint: Color {
+        isSlouching ? slouchCard.opacity(0.94) : inkCard.opacity(0.92)
     }
 
     var statusSymbol: String {
-        if isStale { return "clock.badge.exclamationmark" }
+        if isStale { return "moon.zzz.fill" }
         switch state.posture {
         case .calibrating: return "scope"
         case .upright: return "checkmark.circle.fill"
-        case .slouching: return "exclamationmark.circle.fill"
+        case .slouching: return "exclamationmark.triangle.fill"
+        case .paused: return "pause.circle.fill"
         }
+    }
+
+    var poseImageName: String {
+        state.livePoseImageName(isStale: isStale)
+    }
+
+    var uprightSummary: String {
+        "\(state.goodMinutes) min upright"
     }
 }
 
-private struct AvatarIcon: View {
-    let avatar: Avatar
+private struct CompanionPoseIcon: View {
+    let imageName: String
+    let accent: Color
+    let emphasized: Bool
+    let size: CGFloat
 
     var body: some View {
-        Image(avatar.headImage)
-            .resizable()
-            .scaledToFit()
-            .accessibilityHidden(true)
+        ZStack {
+            if emphasized {
+                Circle()
+                    .fill(accent.opacity(0.22))
+                    .overlay(Circle().stroke(accent.opacity(0.65), lineWidth: 1.25))
+            }
+            Image(imageName)
+                .resizable()
+                .scaledToFit()
+                .padding(emphasized ? size * 0.08 : 0)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
@@ -57,44 +105,95 @@ struct PostureSessionActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PostureActivityAttributes.self) { context in
             LockScreenPostureView(context: context)
-                .activityBackgroundTint(inkCard.opacity(0.9))
+                .activityBackgroundTint(context.cardTint)
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label {
-                        Text(context.postureLabel)
-                            .font(.system(size: 14, weight: .heavy, design: .rounded))
-                    } icon: {
-                        AvatarIcon(avatar: context.attributes.avatar)
-                            .frame(width: 26, height: 26)
+                    CompanionPoseIcon(
+                        imageName: context.poseImageName,
+                        accent: context.statusColor,
+                        emphasized: true,
+                        size: 46
+                    )
+                    .padding(.leading, 2)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Image(systemName: context.statusSymbol)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(context.statusColor)
+                            Text(context.postureLabel)
+                                .font(.system(size: 15, weight: .heavy, design: .rounded))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                        Text(context.lockScreenSubtitle)
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    if !context.isStale {
-                        Text(context.attributes.sessionStart, style: .timer)
-                            .monospacedDigit()
-                            .frame(maxWidth: 56)
+                    if context.isActivelyTracking {
+                        VStack(alignment: .trailing, spacing: 1) {
+                            Text(context.attributes.sessionStart, style: .timer)
+                                .font(.system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: 60, alignment: .trailing)
+                            Text("session")
+                                .font(.system(size: 10, weight: .medium, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.62))
+                        }
+                    } else {
+                        Image(systemName: context.statusSymbol)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(context.statusColor)
+                            .padding(.trailing, 4)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if !context.isStale {
-                        Text("\(context.state.goodMinutes) min upright")
-                            .font(.caption.weight(.semibold))
+                    HStack(spacing: 8) {
+                        Label(context.uprightSummary, systemImage: "figure.stand")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
                             .foregroundStyle(goodOnDark)
+                        Spacer(minLength: 6)
+                        if context.isSlouching {
+                            Text("Straighten up")
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .foregroundStyle(slouchOnDark)
+                        } else if context.state.posture == .paused || context.isStale {
+                            Text("Tap to check")
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .foregroundStyle(pausedOnDark)
+                        }
                     }
+                    .padding(.horizontal, 4)
                 }
             } compactLeading: {
-                AvatarIcon(avatar: context.attributes.avatar)
-                    .frame(width: 21, height: 21)
+                CompanionPoseIcon(
+                    imageName: context.poseImageName,
+                    accent: context.statusColor,
+                    emphasized: context.isSlouching,
+                    size: 24
+                )
             } compactTrailing: {
                 Image(systemName: context.statusSymbol)
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(context.statusColor)
                     .accessibilityLabel(context.postureLabel)
             } minimal: {
-                Image(systemName: context.statusSymbol)
-                    .foregroundStyle(context.statusColor)
-                    .accessibilityLabel(context.postureLabel)
+                CompanionPoseIcon(
+                    imageName: context.poseImageName,
+                    accent: context.statusColor,
+                    emphasized: true,
+                    size: 22
+                )
+                .accessibilityLabel(context.postureLabel)
             }
             .keylineTint(context.statusColor)
         }
@@ -106,29 +205,59 @@ private struct LockScreenPostureView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AvatarIcon(avatar: context.attributes.avatar)
-                .frame(width: 38, height: 38)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(context.isStale ? "Sitwell" : "Tracking posture")
-                    .font(.system(.headline, design: .rounded, weight: .bold))
-                    .foregroundStyle(.white)
-                Text(context.postureLabel)
-                    .font(.system(.caption, design: .rounded, weight: .semibold))
-                    .foregroundStyle(context.statusColor)
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(context.statusColor.opacity(context.isSlouching ? 0.24 : 0.14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(context.statusColor.opacity(context.isSlouching ? 0.72 : 0.32), lineWidth: 1.25)
+                    )
+                Image(context.poseImageName)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(4)
             }
-            Spacer(minLength: 8)
-            if !context.isStale {
-                VStack(alignment: .trailing, spacing: 3) {
+            .frame(width: 50, height: 50)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Image(systemName: context.statusSymbol)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(context.statusColor)
+                    Text(context.postureLabel)
+                        .font(.system(.headline, design: .rounded, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                Text(context.lockScreenSubtitle)
+                    .font(.system(.caption, design: .rounded, weight: .semibold))
+                    .foregroundStyle(context.isSlouching ? slouchOnDark : .white.opacity(0.76))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+
+            Spacer(minLength: 6)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                if context.isActivelyTracking {
                     Text(context.attributes.sessionStart, style: .timer)
                         .font(.system(.headline, design: .rounded, weight: .bold).monospacedDigit())
-                        .frame(maxWidth: 65)
-                    Text("\(context.state.goodMinutes) min upright")
-                        .font(.system(.caption2, design: .rounded, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: 66, alignment: .trailing)
+                } else {
+                    Text(context.isStale ? "Paused" : "Waiting")
+                        .font(.system(.subheadline, design: .rounded, weight: .bold))
+                        .foregroundStyle(context.statusColor)
                 }
-                .foregroundStyle(.white)
+                Text(context.uprightSummary)
+                    .font(.system(.caption2, design: .rounded, weight: .semibold))
+                    .foregroundStyle(goodOnDark)
             }
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
     }
 }
