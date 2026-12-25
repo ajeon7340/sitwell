@@ -1,3 +1,4 @@
+import AVFAudio
 import XCTest
 @testable import Sitwell
 
@@ -78,6 +79,163 @@ final class FocusSoundTests: XCTestCase {
         let baseRMS = sqrt(baseLeft.reduce(0) { $0 + Double($1 * $1) } / Double(frameCount))
         let chimeRMS = sqrt(chimeLeft.reduce(0) { $0 + Double($1 * $1) } / Double(frameCount))
         XCTAssertGreaterThan(chimeRMS, baseRMS * 1.4, "Chime should clearly rise above the quiet ambient floor")
+    }
+
+    func testDuckerLowersWhenOtherAudioStarts() {
+        var ducker = OtherAudioDucker()
+        XCTAssertFalse(ducker.update(otherAudioPlaying: false, isActive: true, now: 0))
+        XCTAssertTrue(ducker.update(otherAudioPlaying: true, isActive: true, now: 0.5))
+    }
+
+    func testDuckerStaysLowThroughShortGapAndRestoresAfterRealStop() {
+        var ducker = OtherAudioDucker()
+        let delay = OtherAudioDucker.restoreDelay
+        _ = ducker.update(otherAudioPlaying: true, isActive: true, now: 10)
+        XCTAssertTrue(ducker.update(otherAudioPlaying: false, isActive: true, now: 11))
+        XCTAssertTrue(ducker.update(otherAudioPlaying: false, isActive: true, now: 11 + delay - 0.1))
+        XCTAssertTrue(ducker.update(otherAudioPlaying: true, isActive: true, now: 11 + delay))
+        // The next gap is timed from its own start, not from the earlier one.
+        XCTAssertTrue(ducker.update(otherAudioPlaying: false, isActive: true, now: 20))
+        XCTAssertTrue(ducker.update(otherAudioPlaying: false, isActive: true, now: 20 + delay - 0.1))
+        XCTAssertFalse(ducker.update(otherAudioPlaying: false, isActive: true, now: 20 + delay))
+    }
+
+    func testDuckerNeverDucksWhenInactiveAndForgetsAfterReset() {
+        var ducker = OtherAudioDucker()
+        XCTAssertFalse(ducker.update(otherAudioPlaying: true, isActive: false, now: 0))
+        _ = ducker.update(otherAudioPlaying: true, isActive: true, now: 1)
+        ducker.reset()
+        XCTAssertFalse(ducker.update(otherAudioPlaying: false, isActive: true, now: 1.1),
+                       "After an interruption the old ducked state must not linger")
+    }
+
+    func testDuckedAmbientIsAboutFivePercentAndNeverSilent() {
+        for kind in FocusSoundKind.allCases {
+            for volume in [PostureSettings.minFocusSoundVolume, 0.35, PostureSettings.maxFocusSoundVolume] {
+                let normal = FocusSoundSynthesizer(kind: kind, volume: volume)
+                let ducked = FocusSoundSynthesizer(kind: kind, volume: volume)
+                ducked.setDucked(true)
+                ducked.snapDucking()
+                _ = render(normal, frames: 44_100)
+                _ = render(ducked, frames: 44_100)
+
+                let duckedRMS = rms(render(ducked, frames: 44_100))
+                let ratio = duckedRMS / rms(render(normal, frames: 44_100))
+                XCTAssertEqual(ratio, 0.05, accuracy: 0.008, "\(kind) at \(volume)")
+                XCTAssertGreaterThan(duckedRMS, 0, "\(kind) must stay audible")
+            }
+        }
+    }
+
+    func testVolumeChangeWhileDuckedAppliesDuckedAndOnRestore() {
+        let normal = FocusSoundSynthesizer(volume: 0.2)
+        let ducked = FocusSoundSynthesizer(volume: 0.2)
+        ducked.setDucked(true)
+        ducked.snapDucking()
+        _ = render(normal, frames: 44_100)
+        let quietAtLowVolume = rms(render(ducked, frames: 44_100))
+
+        normal.update(kind: .brownNoise, volume: 0.9)
+        ducked.update(kind: .brownNoise, volume: 0.9)
+        _ = render(normal, frames: 44_100)
+        _ = render(ducked, frames: 44_100)
+        let quietAtHighVolume = rms(render(ducked, frames: 44_100))
+        XCTAssertGreaterThan(quietAtHighVolume, quietAtLowVolume * 1.5)
+        XCTAssertEqual(quietAtHighVolume / rms(render(normal, frames: 44_100)), 0.05, accuracy: 0.015)
+
+        ducked.setDucked(false)
+        _ = render(normal, frames: 88_200)
+        _ = render(ducked, frames: 88_200)
+        XCTAssertEqual(rms(render(ducked, frames: 44_100)), rms(render(normal, frames: 44_100)), accuracy: 0.001)
+    }
+
+    func testDuckingFadesDownQuicklyAndUpGently() {
+        let normal = FocusSoundSynthesizer()
+        let ducked = FocusSoundSynthesizer()
+        _ = render(normal, frames: 44_100)
+        _ = render(ducked, frames: 44_100)
+        func ratio(afterFrames skip: Int) -> Double {
+            _ = render(normal, frames: skip)
+            _ = render(ducked, frames: skip)
+            return rms(render(ducked, frames: 2_048)) / rms(render(normal, frames: 2_048))
+        }
+
+        ducked.setDucked(true)
+        XCTAssertGreaterThan(ratio(afterFrames: 0), 0.8, "Must fade, not jump")
+        XCTAssertEqual(ratio(afterFrames: 22_050), 0.05, accuracy: 0.01, "Down within half a second")
+
+        ducked.setDucked(false)
+        XCTAssertLessThan(ratio(afterFrames: 0), 0.15, "Must fade, not jump")
+        XCTAssertLessThan(ratio(afterFrames: 22_050), 0.7, "Still rising after half a second")
+        XCTAssertEqual(ratio(afterFrames: 66_150), 1, accuracy: 0.01)
+    }
+
+    func testDuckingDoesNotLowerThePostureChime() {
+        for volume in [PostureSettings.minFocusSoundVolume, PostureSettings.maxFocusSoundVolume] {
+            func chimeEnergy(isDucked: Bool) -> Double {
+                let quiet = FocusSoundSynthesizer(volume: volume)
+                let chiming = FocusSoundSynthesizer(volume: volume)
+                for synth in [quiet, chiming] {
+                    synth.setDucked(isDucked)
+                    synth.snapDucking()
+                    _ = render(synth, frames: 44_100)
+                }
+                chiming.triggerPostureChime()
+                let base = render(quiet, frames: 19_404)
+                return rms(zip(render(chiming, frames: 19_404), base).map { $0 - $1 })
+            }
+            XCTAssertEqual(chimeEnergy(isDucked: true) / chimeEnergy(isDucked: false), 1, accuracy: 0.08)
+        }
+    }
+
+    @MainActor
+    func testEngineDoesNotDuckWhenFocusSoundIsOff() {
+        let engine = FocusSoundEngine(isOtherAudioPlaying: { true })
+        engine.refreshDucking()
+        XCTAssertFalse(engine.isDucked)
+    }
+
+    @MainActor
+    func testEngineDucksAndResetsAcrossInterruption() async throws {
+        var otherAudio = true
+        let engine = FocusSoundEngine(isOtherAudioPlaying: { otherAudio })
+        engine.start(kind: .brownNoise, volume: 0.35, mixWithOthers: true)
+        defer { engine.stop() }
+        try XCTSkipUnless(engine.isPlaying, "No audio output on this test host")
+        XCTAssertTrue(engine.isDucked)
+
+        func postInterruption(_ type: AVAudioSession.InterruptionType) async throws {
+            NotificationCenter.default.post(
+                name: AVAudioSession.interruptionNotification, object: nil,
+                userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue,
+                           AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue])
+            try await Task.sleep(for: .milliseconds(200))
+        }
+
+        try await postInterruption(.began)
+        XCTAssertFalse(engine.isDucked)
+        otherAudio = false
+        try await postInterruption(.ended)
+        XCTAssertTrue(engine.isPlaying)
+        XCTAssertFalse(engine.isDucked, "Must never stay ducked after an interruption")
+
+        otherAudio = true
+        engine.refreshDucking()
+        XCTAssertTrue(engine.isDucked)
+        engine.stop()
+        XCTAssertFalse(engine.isDucked)
+    }
+
+    private func render(_ synth: FocusSoundSynthesizer, frames: Int) -> [Float] {
+        var samples = [Float](repeating: 0, count: frames)
+        samples.withUnsafeMutableBufferPointer {
+            synth.render(sampleRate: 44_100, frameCount: frames, leftBuffer: $0.baseAddress!, rightBuffer: nil)
+        }
+        return samples
+    }
+
+    private func rms(_ samples: [Float]) -> Double {
+        sqrt(samples.reduce(0) { $0 + Double($1 * $1) } / Double(samples.count))
     }
 
     func testAppInfoPlistDeclaresAudioBackgroundMode() {

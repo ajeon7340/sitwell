@@ -129,6 +129,9 @@ struct HomeView: View {
         let kind = store.settings.focusSoundKind
         let subtitle: String = {
             if store.isBackgroundTrackingActive {
+                if store.focusSound.isDucked {
+                    return "Lowered while other audio plays"
+                }
                 return "Background active · Tap to adjust"
             }
             if enabled && store.focusSound.isInterrupted {

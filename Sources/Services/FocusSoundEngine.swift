@@ -2,6 +2,40 @@ import AVFAudio
 import Foundation
 import os
 
+/// Decides when Focus Sound should be lowered for another app's audio. Pure: the caller
+/// passes in what it hears and the current (monotonic) time.
+struct OtherAudioDucker {
+    /// How long other audio must stay quiet before restoring, so the sound doesn't bounce
+    /// in the gap between two tracks or videos.
+    static let restoreDelay: TimeInterval = 2.0
+
+    private(set) var isDucked = false
+    private var quietSince: TimeInterval?
+
+    mutating func update(otherAudioPlaying: Bool, isActive: Bool, now: TimeInterval) -> Bool {
+        guard isActive else {
+            reset()
+            return false
+        }
+        if otherAudioPlaying {
+            isDucked = true
+            quietSince = nil
+        } else if isDucked {
+            let since = quietSince ?? now
+            quietSince = since
+            if now - since >= Self.restoreDelay {
+                reset()
+            }
+        }
+        return isDucked
+    }
+
+    mutating func reset() {
+        isDucked = false
+        quietSince = nil
+    }
+}
+
 /// Pure, allocation-free DSP synthesizer for Focus Sound ambient soundscapes and the
 /// gentle posture chime. Shared across real-time audio rendering and unit tests.
 final class FocusSoundSynthesizer {
@@ -33,14 +67,22 @@ final class FocusSoundSynthesizer {
         }
     }
 
+    /// Share of the normal ambient output gain kept while another app plays audio.
+    static let duckedGainRatio: Float = 0.05
+    static let duckFadeSeconds: Float = 0.4
+    static let restoreFadeSeconds: Float = 1.5
+
     private var lock = os_unfair_lock()
     private var targetParameters = Parameters()
     private var chimeTriggerRequested = false
+    private var targetDuckGain: Float = 1
 
     // Render-thread-only DSP state (accessed sequentially inside the audio callback).
     private var left = ChannelState(rng: 0x517_C0DE_1234_5678, lfoPhase: 0.0)
     private var right = ChannelState(rng: 0x9E3_779B_97F4_A7C1, lfoPhase: 1.8)
     private var smoothedGain: Float = 0
+    /// Scales the ambient sound only; the chime follows the un-ducked gain.
+    private var duckGain: Float = 1
     private var chimeRemainingSamples: Int = 0
     private var chimeElapsedSamples: Int = 0
     private var chimeTotalSamples: Int = 0
@@ -58,6 +100,20 @@ final class FocusSoundSynthesizer {
         let clamped = PostureSettings.clampedFocusSoundVolume(volume)
         os_unfair_lock_lock(&lock)
         targetParameters = Parameters(kind: kind, volume: clamped)
+        os_unfair_lock_unlock(&lock)
+    }
+
+    func setDucked(_ ducked: Bool) {
+        os_unfair_lock_lock(&lock)
+        targetDuckGain = ducked ? Self.duckedGainRatio : 1
+        os_unfair_lock_unlock(&lock)
+    }
+
+    /// Jumps to the current ducking level without a fade. Call only while not rendering,
+    /// so playback that starts over other audio is quiet from the first frame.
+    func snapDucking() {
+        os_unfair_lock_lock(&lock)
+        duckGain = targetDuckGain
         os_unfair_lock_unlock(&lock)
     }
 
@@ -82,6 +138,7 @@ final class FocusSoundSynthesizer {
         let params = targetParameters
         let startChime = chimeTriggerRequested
         chimeTriggerRequested = false
+        let duckTarget = targetDuckGain
         os_unfair_lock_unlock(&lock)
 
         let sr = Float(sampleRate)
@@ -99,17 +156,28 @@ final class FocusSoundSynthesizer {
         let targetGain = 0.035 + powf(normalized, 1.55) * 0.24
         let gainSlew = min(1, 1.0 / max(1, sr * 0.18))   // ~180 ms click-free fade
 
+        // Linear ducking ramps: quick on the way down, gentler on the way back.
+        let duckRange = 1 - Self.duckedGainRatio
+        let duckDownStep = duckRange / (sr * Self.duckFadeSeconds)
+        let duckUpStep = duckRange / (sr * Self.restoreFadeSeconds)
+
         for frame in 0..<frameCount {
             smoothedGain += (targetGain - smoothedGain) * gainSlew
+            if duckGain > duckTarget {
+                duckGain = max(duckTarget, duckGain - duckDownStep)
+            } else if duckGain < duckTarget {
+                duckGain = min(duckTarget, duckGain + duckUpStep)
+            }
+            let ambientGain = smoothedGain * duckGain
 
             let sampleL = nextAmbientSample(state: &left, kind: params.kind, sampleRate: sr, lfoRate: 0.11)
             let sampleR = nextAmbientSample(state: &right, kind: params.kind, sampleRate: sr, lfoRate: 0.15)
             let chime = nextChimeSample(sampleRate: sr, ambientGain: smoothedGain)
 
-            let outL = tanhf(sampleL * smoothedGain + chime)
+            let outL = tanhf(sampleL * ambientGain + chime)
             leftBuffer[frame] = outL
             if let rightBuffer {
-                let outR = tanhf(sampleR * smoothedGain + chime)
+                let outR = tanhf(sampleR * ambientGain + chime)
                 rightBuffer[frame] = outR
             }
         }
@@ -195,6 +263,8 @@ final class FocusSoundEngine: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var isInterrupted = false
     @Published private(set) var lastError: String?
+    /// True while the ambient sound is lowered for another app's audio.
+    @Published private(set) var isDucked = false
 
     /// Invoked when the active audio output route drops (e.g. AirPods pulled out) so we
     /// never unexpectedly blast ambient sound through the iPhone speaker.
@@ -211,7 +281,21 @@ final class FocusSoundEngine: ObservableObject {
     private var activeMixWithOthers = true
     private var observers: [NSObjectProtocol] = []
 
-    init() {
+    private var ducker = OtherAudioDucker()
+    private var duckMonitor: Timer?
+    private let isOtherAudioPlaying: () -> Bool
+    private let now: () -> TimeInterval
+    /// The silence-secondary-audio notification only reaches foreground apps, so this
+    /// check is what notices other audio in the background and on the lock screen.
+    private static let duckCheckInterval: TimeInterval = 0.5
+
+    init(isOtherAudioPlaying: @escaping () -> Bool = {
+             let session = AVAudioSession.sharedInstance()
+             return session.isOtherAudioPlaying || session.secondaryAudioShouldBeSilencedHint
+         },
+         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.isOtherAudioPlaying = isOtherAudioPlaying
+        self.now = now
         registerObservers()
     }
 
@@ -219,6 +303,7 @@ final class FocusSoundEngine: ObservableObject {
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
         }
+        duckMonitor?.invalidate()
         engine.stop()
     }
 
@@ -232,6 +317,7 @@ final class FocusSoundEngine: ObservableObject {
 
         if isPlaying {
             configureAudioSession(mixWithOthers: mixWithOthers)
+            refreshDucking()
             return
         }
 
@@ -250,6 +336,7 @@ final class FocusSoundEngine: ObservableObject {
         guard wantsPlayback else { return }
         if mixChanged {
             configureAudioSession(mixWithOthers: mixWithOthers)
+            refreshDucking()
         }
         if !isPlaying && !isInterrupted {
             startEngineIfNeeded()
@@ -263,6 +350,7 @@ final class FocusSoundEngine: ObservableObject {
     }
 
     func resumeIfNeeded() {
+        refreshDucking()
         guard wantsPlayback, !isPlaying else { return }
         isInterrupted = false
         startEngineIfNeeded()
@@ -273,6 +361,37 @@ final class FocusSoundEngine: ObservableObject {
         guard isPlaying else { return false }
         synthesizer.triggerPostureChime()
         return true
+    }
+
+    // MARK: - Ducking for other apps' audio
+
+    /// Changes only the output gain; never touches the engine, the session or the
+    /// user's volume. Without mixing, other audio interrupts ours instead.
+    func refreshDucking() {
+        let active = isPlaying && activeMixWithOthers
+        let ducked = ducker.update(otherAudioPlaying: active && isOtherAudioPlaying(),
+                                   isActive: active, now: now())
+        synthesizer.setDucked(ducked)
+        if ducked != isDucked { isDucked = ducked }
+    }
+
+    private func startDuckMonitor() {
+        guard duckMonitor == nil else { return }
+        let timer = Timer(timeInterval: Self.duckCheckInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshDucking() }
+        }
+        timer.tolerance = 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        duckMonitor = timer
+    }
+
+    /// Stops checking and forgets any ducking, so a later start is evaluated afresh.
+    private func stopDuckMonitor() {
+        duckMonitor?.invalidate()
+        duckMonitor = nil
+        ducker.reset()
+        synthesizer.setDucked(false)
+        if isDucked { isDucked = false }
     }
 
     // MARK: - AVAudioSession / AVAudioEngine lifecycle
@@ -296,12 +415,22 @@ final class FocusSoundEngine: ObservableObject {
     private func startEngineIfNeeded() {
         guard configureAudioSession(mixWithOthers: activeMixWithOthers) else {
             isPlaying = false
+            stopDuckMonitor()
             return
         }
 
+        let isFreshStart = !isPlaying
         rebuildGraphIfNeeded()
 
         do {
+            if isFreshStart {
+                // Decide before the first frame so we never start loud over other audio.
+                ducker.reset()
+                let ducked = ducker.update(otherAudioPlaying: activeMixWithOthers && isOtherAudioPlaying(),
+                                           isActive: activeMixWithOthers, now: now())
+                synthesizer.setDucked(ducked)
+                synthesizer.snapDucking()
+            }
             if !engine.isRunning {
                 engine.prepare()
                 try engine.start()
@@ -309,9 +438,12 @@ final class FocusSoundEngine: ObservableObject {
             isPlaying = true
             isInterrupted = false
             lastError = nil
+            refreshDucking()
+            startDuckMonitor()
         } catch {
             isPlaying = false
             lastError = error.localizedDescription
+            stopDuckMonitor()
         }
     }
 
@@ -357,6 +489,7 @@ final class FocusSoundEngine: ObservableObject {
             sourceNode = nil
         }
         isPlaying = false
+        stopDuckMonitor()
         if deactivateSession && hasActivatedSession {
             hasActivatedSession = false
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -379,6 +512,13 @@ final class FocusSoundEngine: ObservableObject {
             center.addObserver(forName: AVAudioSession.routeChangeNotification,
                                object: nil, queue: .main) { [weak self] note in
                 Task { @MainActor in self?.handleRouteChange(note) }
+            }
+        )
+
+        observers.append(
+            center.addObserver(forName: AVAudioSession.silenceSecondaryAudioHintNotification,
+                               object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshDucking() }
             }
         )
 
@@ -408,6 +548,7 @@ final class FocusSoundEngine: ObservableObject {
                 engine.pause()
                 isPlaying = false
                 isInterrupted = true
+                stopDuckMonitor()
             }
         case .ended:
             guard wantsPlayback else {
@@ -429,6 +570,7 @@ final class FocusSoundEngine: ObservableObject {
     }
 
     private func handleRouteChange(_ notification: Notification) {
+        defer { refreshDucking() }
         guard wantsPlayback,
               let rawReason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?.uintValue,
               let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason) else { return }
