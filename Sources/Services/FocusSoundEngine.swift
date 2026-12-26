@@ -41,7 +41,7 @@ struct OtherAudioDucker {
 final class FocusSoundSynthesizer {
     struct Parameters: Equatable {
         var kind: FocusSoundKind = .brownNoise
-        var volume: Double = 0.35
+        var volume: Double = PostureSettings.defaultFocusSoundVolume
     }
 
     private struct ChannelState {
@@ -89,7 +89,7 @@ final class FocusSoundSynthesizer {
     private var chimePhase1: Float = 0
     private var chimePhase2: Float = 0
 
-    init(kind: FocusSoundKind = .brownNoise, volume: Double = 0.35) {
+    init(kind: FocusSoundKind = .brownNoise, volume: Double = PostureSettings.defaultFocusSoundVolume) {
         targetParameters = Parameters(
             kind: kind,
             volume: PostureSettings.clampedFocusSoundVolume(volume)
@@ -277,7 +277,7 @@ final class FocusSoundEngine: ObservableObject {
     private var wantsPlayback = false
     private var hasActivatedSession = false
     private var activeKind: FocusSoundKind = .brownNoise
-    private var activeVolume: Double = 0.35
+    private var activeVolume: Double = PostureSettings.defaultFocusSoundVolume
     private var activeMixWithOthers = true
     private var observers: [NSObjectProtocol] = []
 

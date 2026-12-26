@@ -9,6 +9,10 @@ struct PostureActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         enum Posture: String, Codable, Hashable {
             case calibrating, upright, slouching, paused
+            /// The app left the screen without Focus Sound, so nothing is being measured.
+            case backgroundOff
+            /// No upright baseline yet, and one is never taken while the app is in the background.
+            case needsSetup
         }
 
         var posture: Posture
@@ -40,9 +44,9 @@ struct PostureActivityAttributes: ActivityAttributes {
             let prefix = avatar.spritePrefix
             if isStale { return "\(prefix)LiveResting" }
             switch posture {
-            case .upright, .calibrating: return "\(prefix)LiveUpright"
+            case .upright, .calibrating, .needsSetup: return "\(prefix)LiveUpright"
             case .slouching: return "\(prefix)LiveSlouch"
-            case .paused: return "\(prefix)LiveResting"
+            case .paused, .backgroundOff: return "\(prefix)LiveResting"
             }
         }
     }

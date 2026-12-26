@@ -39,6 +39,25 @@ struct PostureSettings: Codable, Equatable {
     /// Minimum audible volume when Focus Sound is active (never silent audio).
     static let minFocusSoundVolume: Double = 0.10
     static let maxFocusSoundVolume: Double = 1.0
+    static let defaultFocusSoundVolume: Double = 0.25
+
+    /// Version of the shipped defaults a save has been brought up to.
+    static let currentDefaultsVersion = 1
+
+    /// Moves people still on an old shipped default to the new one. Runs once per save
+    /// (`version` is nil before this existed), so a value chosen afterwards is kept.
+    static func migratingDefaults(_ settings: PostureSettings, from version: Int?) -> PostureSettings {
+        guard (version ?? 0) < currentDefaultsVersion else { return settings }
+        var result = settings
+        if result.sustainedSeconds == 20 && result.cooldownSeconds == 30 {
+            result.sustainedSeconds = 5
+            result.cooldownSeconds = 5
+        }
+        if abs(result.focusSoundVolume - 0.35) < 0.001 {
+            result.focusSoundVolume = defaultFocusSoundVolume
+        }
+        return result
+    }
 
     static func clampedFocusSoundVolume(_ value: Double) -> Double {
         min(maxFocusSoundVolume, max(minFocusSoundVolume, value))
@@ -67,7 +86,7 @@ struct PostureSettings: Codable, Equatable {
     /// Off by default so Sitwell remains foreground-only until the user opts in.
     var focusSoundEnabled: Bool = false
     var focusSoundKind: FocusSoundKind = .brownNoise
-    var focusSoundVolume: Double = 0.35
+    var focusSoundVolume: Double = PostureSettings.defaultFocusSoundVolume
     /// Allows Focus Sound to play quietly alongside music, podcasts, or calls.
     var focusSoundMixWithOthers: Bool = true
     /// Plays a gentle synthesized audio chime through the active session when slouching.

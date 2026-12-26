@@ -40,6 +40,15 @@ final class SimulatedMotionSource: MotionSource {
     private let autoSlouchAfter: TimeInterval? =
         ProcessInfo.processInfo.environment["SC_SIM_SLOUCH_AFTER"].flatMap(TimeInterval.init)
 
+    func setBackground(_ background: Bool) {}
+
+    #if DEBUG
+    /// `SC_SIM_CYCLE=n`: after `SC_SIM_SLOUCH_AFTER` (or n) seconds, alternate between a
+    /// 30° slouch and upright every n seconds, to watch the display follow both ways.
+    private let cycleSeconds: TimeInterval? =
+        ProcessInfo.processInfo.environment["SC_SIM_CYCLE"].flatMap(TimeInterval.init)
+    #endif
+
     func start() {
         timer?.cancel()   // never stack two timers if start() is called twice
         #if DEBUG
@@ -55,7 +64,15 @@ final class SimulatedMotionSource: MotionSource {
         t.setEventHandler { [weak self] in
             guard let self else { return }
             self.clock += 0.1
-            if let after = self.autoSlouchAfter, self.clock >= after, self.currentPitch < 30 {
+            var cycling = false
+            #if DEBUG
+            if let cycle = self.cycleSeconds, cycle > 0 {
+                cycling = true
+                let since = self.clock - (self.autoSlouchAfter ?? cycle)
+                if since >= 0 { self.currentPitch = Int(since / cycle) % 2 == 0 ? 30 : 0 }
+            }
+            #endif
+            if !cycling, let after = self.autoSlouchAfter, self.clock >= after, self.currentPitch < 30 {
                 self.currentPitch += 30
             }
             // Treat the simulated pitch as both raw pitch and (since there's no real

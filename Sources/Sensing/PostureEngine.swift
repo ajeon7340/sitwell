@@ -49,6 +49,22 @@ final class PostureEngine {
 
     private var settings: PostureSettings
 
+    /// Set while the app is off screen. An automatic baseline taken then is often a slumped
+    /// one (the person is busy with something else), and every later slouch would be
+    /// measured from it and read as upright.
+    var isInBackground = false
+    /// The baseline before the last `recalibrate()`, kept to judge a background capture.
+    private var reference: (tilt: Double, roll: Double)?
+    /// True while calibration is waiting for the app to be opened.
+    private(set) var needsForegroundSetup = false
+    /// True once a background capture was rejected in favour of the previous baseline.
+    private(set) var keptPreviousBaseline = false
+    /// Latched slouch state, so hovering at the threshold doesn't flip on every sample.
+    private var isSlouching = false
+
+    /// How far back inside the threshold a slouch must come before it counts as upright.
+    static func releaseMargin(threshold: Double) -> Double { min(3, threshold * 0.2) }
+
     // Stable-window calibration.
     // We hold a rolling buffer slightly longer than the window so we can actually tell
     // when a full window of history exists (the old code trimmed first, so the span was
@@ -118,6 +134,10 @@ final class PostureEngine {
 
     /// Drop calibration so the next stable window re-establishes the baseline.
     func recalibrate() {
+        if let baseline { reference = (baseline, baselineRoll) }
+        needsForegroundSetup = false
+        keptPreviousBaseline = false
+        isSlouching = false
         baseline = nil
         isCalibrated = false
         stableWindow.removeAll()
@@ -143,10 +163,13 @@ final class PostureEngine {
         lastAlertAt = nil
         lastSampleTimestamp = sample.timestamp
         alertsThisSlouch = 0
+        isSlouching = false
+        needsForegroundSetup = false
         baselineCommittedAt = nil   // explicit user accept → no post-calibration grace
     }
 
     func handleUnavailable() -> PostureTick {
+        isSlouching = false
         slouchStartedAt = nil
         alertsThisSlouch = 0
         return PostureTick(status: .unavailable, forwardDeviation: 0, lateralDeviation: 0, side: .none,
@@ -182,11 +205,14 @@ final class PostureEngine {
         let dt = lastSampleTimestamp.map { max(0, min(1.0, sample.timestamp - $0)) } ?? 0.1
         lastSampleTimestamp = sample.timestamp
 
-        let threshold = settings.thresholdDegrees
+        let threshold = isSlouching
+            ? settings.thresholdDegrees - Self.releaseMargin(threshold: settings.thresholdDegrees)
+            : settings.thresholdDegrees
         let overForward = deviation > threshold
         let overLateral = abs(lateral) > threshold
 
-        if !overForward && !overLateral {
+        isSlouching = overForward || overLateral
+        if !isSlouching {
             // Good posture. Slowly correct drift toward this (better) pose, then clear slouch.
             applyDrift(toward: metric(sample), dt: dt)
             slouchStartedAt = nil
@@ -237,6 +263,14 @@ final class PostureEngine {
     private func metric(_ sample: MotionSample) -> Double { sample.absoluteTiltDegrees }
 
     private func tryCalibrate(with sample: MotionSample) -> PostureTick {
+        // Nothing to compare a background capture with: wait until the app is open.
+        needsForegroundSetup = isInBackground && reference == nil
+        if needsForegroundSetup {
+            stableWindow.removeAll()
+            calibrationStartedAt = nil
+            return PostureTick(status: .calibrating, forwardDeviation: 0, lateralDeviation: 0, side: .none,
+                               shouldAlert: false)
+        }
         if calibrationStartedAt == nil { calibrationStartedAt = sample.timestamp }
 
         // Wear-settle: throw away everything from the first moments after the feed starts.
@@ -289,6 +323,14 @@ final class PostureEngine {
         baselineRoll = rolls[rolls.count / 2]
 
         baseline = median
+        if isInBackground, let reference {
+            let margin = settings.thresholdDegrees * 0.5
+            if median > reference.tilt + margin || abs(baselineRoll - reference.roll) > margin {
+                baseline = reference.tilt
+                baselineRoll = reference.roll
+                keptPreviousBaseline = true
+            }
+        }
         isCalibrated = true
         stableWindow.removeAll()
         calibrationStartedAt = nil

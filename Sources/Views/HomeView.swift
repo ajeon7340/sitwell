@@ -99,6 +99,9 @@ struct HomeView: View {
                 alertsCard
             }
             dashboardCard
+            if store.showBackgroundHint && !store.settings.focusSoundEnabled {
+                backgroundHintCard
+            }
             focusSoundCard
             Text(store.trackingModeNotice)
                 .font(Theme.rounded(.footnote, .medium))
@@ -111,6 +114,40 @@ struct HomeView: View {
         .padding(.top, 6)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
+    }
+
+    private var backgroundHintCard: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "pause.circle.fill")
+                .foregroundStyle(Theme.coin)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Tracking stopped while you were away. Turn on Focus Sound to keep it going.")
+                    .font(Theme.rounded(.footnote, .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Turn on Focus Sound") {
+                    focusSoundEnabledBinding.wrappedValue = true
+                    store.showBackgroundHint = false
+                }
+                .font(Theme.rounded(.footnote, .bold))
+                .foregroundStyle(Theme.leafInk)
+                .frame(minHeight: 32)
+            }
+            Spacer(minLength: 4)
+            Button {
+                store.showBackgroundHint = false
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Theme.subText)
+                    .frame(width: 32, height: 32)
+            }
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Theme.coinLight, in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
     }
 
     private var focusSoundEnabledBinding: Binding<Bool> {
@@ -140,7 +177,7 @@ struct HomeView: View {
             if enabled {
                 return "Starts with tracking · Tap to adjust"
             }
-            return "Enable for background & lock screen"
+            return "Turn on to track in the background"
         }()
 
         return HStack(spacing: 10) {
@@ -293,6 +330,8 @@ struct HomeView: View {
         case calibrating
         case good
         case slouching(SlouchSide)
+        /// Back on screen, waiting for the first reading.
+        case checking
     }
 
     private var liveState: LiveDisplayState {
@@ -305,6 +344,7 @@ struct HomeView: View {
             }
         }
         guard store.isTrackingSession else { return .paused }
+        if store.awaitingFreshSample { return .checking }
         switch store.status {
         case .good: return .good
         case .slouching: return .slouching(store.slouchSide)
@@ -320,6 +360,7 @@ struct HomeView: View {
         case .waitingForAirPods: return "Waiting for AirPods"
         case .paused: return "Paused"
         case .calibrating: return "Calibrating…"
+        case .checking: return "Checking…"
         case .good: return "Sitting tall"
         case .slouching(let side):
             switch side {
@@ -335,7 +376,7 @@ struct HomeView: View {
         case .good: return Theme.green
         case .slouching, .permissionDenied: return Theme.warn
         case .calibrating: return Theme.coin
-        case .paused, .waitingForAirPods, .deferredMotion, .unsupported: return Theme.subText
+        case .paused, .waitingForAirPods, .deferredMotion, .unsupported, .checking: return Theme.subText
         }
     }
 
@@ -352,7 +393,7 @@ struct HomeView: View {
         case .good: return Theme.green.opacity(0.10)
         case .calibrating: return Theme.coin.opacity(0.12)
         case .permissionDenied: return Theme.warn.opacity(0.08)
-        case .paused, .waitingForAirPods, .deferredMotion, .unsupported: return Theme.ink.opacity(0.045)
+        case .paused, .waitingForAirPods, .deferredMotion, .unsupported, .checking: return Theme.ink.opacity(0.045)
         }
     }
 
@@ -551,6 +592,7 @@ struct HomeView: View {
         case .unsupported, .waitingForAirPods: return "airpods"
         case .paused: return "pause.circle.fill"
         case .calibrating: return "scope"
+        case .checking: return "ellipsis.circle"
         case .good: return "checkmark.circle.fill"
         case .slouching: return "exclamationmark.triangle.fill"
         }
@@ -564,6 +606,7 @@ struct HomeView: View {
         case .waitingForAirPods: return "Waiting for AirPods"
         case .paused: return "Tracking paused"
         case .calibrating: return "Setting upright baseline…"
+        case .checking: return "Checking your posture…"
         case .good: return "Sitting tall"
         case .slouching(let side):
             switch side {
@@ -673,6 +716,8 @@ struct HomeView: View {
             return "Tap Resume to continue measuring"
         case .calibrating:
             return "Sit comfortably tall for a moment"
+        case .checking:
+            return "Reading your AirPods again"
         case .good, .slouching:
             return "Measuring your posture"
         }
@@ -1113,7 +1158,7 @@ struct FocusSoundSheet: View {
                             Text("Enable Focus Sound")
                                 .font(Theme.rounded(.headline, .bold))
                                 .foregroundStyle(Theme.ink)
-                            Text("Keeps AirPods posture tracking running in the background and when your screen locks.")
+                            Text("Needed to track in the background or with the screen locked. When it's off, tracking stops as soon as you leave Sitwell.")
                                 .font(Theme.rounded(.caption, .medium))
                                 .foregroundStyle(Theme.subText)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1233,6 +1278,15 @@ struct FocusSoundSheet: View {
                     }
                 }
                 .cardStyle(14)
+
+                if TrackingLog.isEnabled {
+                    // Debug, TestFlight and App Review builds only.
+                    Button("Copy diagnostic log") {
+                        UIPasteboard.general.string = TrackingLog.text()
+                        Haptics.success()
+                    }
+                    .buttonStyle(QuietButtonStyle(tint: Theme.leafInk))
+                }
             }
             .padding(20)
         }

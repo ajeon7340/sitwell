@@ -21,4 +21,6 @@ protocol MotionSource: AnyObject {
     func pause()
     /// Resume sample delivery after `pause()`. No-op when not paused.
     func resume()
+    /// Off screen, samples can arrive later and in bunches, so silence is judged more patiently.
+    func setBackground(_ background: Bool)
 }

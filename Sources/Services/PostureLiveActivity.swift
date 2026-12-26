@@ -13,6 +13,8 @@ enum LiveActivityLifecycleState: Equatable {
 @MainActor
 protocol PostureActivityHandle: AnyObject {
     var lifecycleState: LiveActivityLifecycleState { get }
+    /// What ActivityKit currently holds, to notice an update that never took.
+    var displayedState: PostureActivityAttributes.ContentState? { get }
     func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>) async
     func end(dismissalPolicy: ActivityUIDismissalPolicy) async
 }
@@ -46,8 +48,17 @@ private final class ActivityKitHandle: PostureActivityHandle {
         }
     }
 
+    var displayedState: PostureActivityAttributes.ContentState? { activity.content.state }
+
     func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>) async {
+        // The last update before a suspension ("paused") has to get through.
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "posture-live-activity") {
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
         await activity.update(content)
+        if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
     }
 
     func end(dismissalPolicy: ActivityUIDismissalPolicy) async {
@@ -109,6 +120,11 @@ final class PostureLiveActivity {
         var minPostureUpdateGap: TimeInterval = 2.0
         /// Backoff after a failed `Activity.request` before retrying on the next tick.
         var retryBackoffSeconds: TimeInterval = 5.0
+        /// A posture change seen again for less than this long doesn't restart the debounce.
+        var flickerToleranceSeconds: TimeInterval = 0.5
+        /// Off screen, a posture change is sent once more after this long, and a display
+        /// that still differs from the real state is resent.
+        var confirmAfterSeconds: TimeInterval = 5.0
     }
 
     private static let logger = Logger(subsystem: "ee.diem.sitwell", category: "LiveActivity")
@@ -123,7 +139,10 @@ final class PostureLiveActivity {
     private var lastSentAt = Date.distantPast
     private var nextRefresh = Date.distantPast
     private var nextRequestAttempt = Date.distantPast
-    private var pendingPostureCandidate: (posture: State.Posture, since: Date)?
+    private var pendingPostureCandidate: (posture: State.Posture, since: Date, revertedAt: Date?)?
+    private var confirmAt: Date?
+    /// Only the newest content waits for ActivityKit; older ones are never replayed.
+    private var unsentContent: ActivityContent<State>?
     private var disconnectGraceDeadline: Date?
     private var loggedActivitiesDisabled = false
     private var pendingUpdate: Task<Void, Never>?
@@ -251,42 +270,72 @@ final class PostureLiveActivity {
         }
 
         let speciesChanged = state.species != previous.species
-        let pausedTransition = (state.posture == .paused) != (previous.posture == .paused)
+        // Into or out of "not measuring": these are facts, not posture jitter.
+        let notMeasuring: Set<State.Posture> = [.paused, .backgroundOff, .needsSetup]
+        let pausedTransition = state.posture != previous.posture
+            && (notMeasuring.contains(state.posture) || notMeasuring.contains(previous.posture))
 
         // Companion swaps and pause/resume transitions should reflect immediately.
         if speciesChanged || pausedTransition {
-            sendImmediate(state, to: activity, at: currentNow)
+            sendPosture(state, to: activity, at: currentNow)
             return
         }
 
         if state.posture != previous.posture {
             if config.postureDebounceSeconds <= 0 {
                 if currentNow.timeIntervalSince(lastSentAt) >= config.minPostureUpdateGap {
-                    sendImmediate(state, to: activity, at: currentNow)
+                    sendPosture(state, to: activity, at: currentNow)
                 }
                 return
             }
 
-            if pendingPostureCandidate?.posture != state.posture {
-                pendingPostureCandidate = (state.posture, currentNow)
+            guard var candidate = pendingPostureCandidate, candidate.posture == state.posture else {
+                pendingPostureCandidate = (state.posture, currentNow, nil)
                 return
             }
+            if let revertedAt = candidate.revertedAt {
+                if currentNow.timeIntervalSince(revertedAt) >= config.flickerToleranceSeconds {
+                    candidate.since = currentNow
+                }
+                candidate.revertedAt = nil
+                pendingPostureCandidate = candidate
+            }
 
-            guard let candidate = pendingPostureCandidate else { return }
             let heldLongEnough = currentNow.timeIntervalSince(candidate.since) >= config.postureDebounceSeconds
             let gapElapsed = currentNow.timeIntervalSince(lastSentAt) >= config.minPostureUpdateGap
             if heldLongEnough && gapElapsed {
-                sendImmediate(state, to: activity, at: currentNow)
+                sendPosture(state, to: activity, at: currentNow)
             }
             return
         }
 
-        // Posture matched lastSentState: cancel any transient candidate jitter.
-        pendingPostureCandidate = nil
+        // Back to what is on screen. A very short return keeps the candidate alive, so
+        // noise can't postpone a real change for ever.
+        if var candidate = pendingPostureCandidate {
+            if let revertedAt = candidate.revertedAt {
+                if currentNow.timeIntervalSince(revertedAt) >= config.flickerToleranceSeconds {
+                    pendingPostureCandidate = nil
+                }
+            } else {
+                candidate.revertedAt = currentNow
+                pendingPostureCandidate = candidate
+            }
+        }
 
-        if state.goodMinutes != previous.goodMinutes || currentNow >= nextRefresh {
+        let confirmDue = !driver.isForegroundActive && confirmAt.map { currentNow >= $0 } == true
+        let displayBehind = !driver.isForegroundActive
+            && activity.displayedState.map { $0.posture != previous.posture } == true
+            && currentNow.timeIntervalSince(lastSentAt) >= config.confirmAfterSeconds
+
+        if state.goodMinutes != previous.goodMinutes || currentNow >= nextRefresh
+            || confirmDue || displayBehind {
             sendImmediate(state, to: activity, at: currentNow)
         }
+    }
+
+    private func sendPosture(_ state: State, to activity: any PostureActivityHandle, at currentNow: Date) {
+        sendImmediate(state, to: activity, at: currentNow)
+        confirmAt = currentNow.addingTimeInterval(config.confirmAfterSeconds)
     }
 
     /// Keeps the Live Activity alive in `.paused` ("Waiting for AirPods") state for a short
@@ -326,6 +375,8 @@ final class PostureLiveActivity {
         pendingPostureCandidate = nil
         disconnectGraceDeadline = nil
         nextRequestAttempt = .distantPast
+        confirmAt = nil
+        unsentContent = nil
         guard let activity else { return }
         self.activity = nil
         enqueue { await activity.end(dismissalPolicy: .immediate) }
@@ -341,8 +392,16 @@ final class PostureLiveActivity {
         lastSentAt = currentNow
         nextRefresh = currentNow.addingTimeInterval(config.keepAliveInterval)
         pendingPostureCandidate = nil
-        let updatedContent = content(state, at: currentNow)
-        enqueue { await activity.update(updatedContent) }
+        confirmAt = nil
+        TrackingLog.note("live activity send \(state.posture.rawValue)")
+        let alreadyQueued = unsentContent != nil
+        unsentContent = content(state, at: currentNow)
+        guard !alreadyQueued else { return }
+        enqueue { [weak self] in
+            guard let next = self?.unsentContent else { return }
+            self?.unsentContent = nil
+            await activity.update(next)
+        }
     }
 
     private func content(_ state: State, at currentNow: Date) -> ActivityContent<State> {
