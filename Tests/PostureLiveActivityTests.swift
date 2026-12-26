@@ -4,7 +4,7 @@ import XCTest
 @testable import Sitwell
 
 @MainActor
-private final class FakeActivityHandle: PostureActivityHandle {
+final class FakeActivityHandle: PostureActivityHandle {
     var lifecycleState: LiveActivityLifecycleState = .active
     /// Set to stand in for an update the system never applied.
     var dropsUpdates = false
@@ -14,8 +14,16 @@ private final class FakeActivityHandle: PostureActivityHandle {
     private(set) var updates: [ActivityContent<PostureActivityAttributes.ContentState>] = []
     private(set) var endCalls: [ActivityUIDismissalPolicy] = []
 
-    func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>) async {
+    private(set) var timestamps: [Date] = []
+    var onToken: (@MainActor (String) -> Void)?
+
+    func observePushToken(_ onToken: @escaping @MainActor (String) -> Void) {
+        self.onToken = onToken
+    }
+
+    func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>, timestamp: Date) async {
         updates.append(content)
+        timestamps.append(timestamp)
     }
 
     func end(dismissalPolicy: ActivityUIDismissalPolicy) async {
@@ -25,11 +33,12 @@ private final class FakeActivityHandle: PostureActivityHandle {
 }
 
 @MainActor
-private final class FakeActivityDriver: PostureActivityDriver {
+final class FakeActivityDriver: PostureActivityDriver {
     var isForegroundActive = true
     var areActivitiesEnabled = true
     var nextRequestError: Error?
     var existing: [FakeActivityHandle] = []
+    private(set) var wantedPushToken: [Bool] = []
     private(set) var requestHistory: [(PostureActivityAttributes, ActivityContent<PostureActivityAttributes.ContentState>)] = []
     private(set) var createdHandles: [FakeActivityHandle] = []
 
@@ -39,8 +48,10 @@ private final class FakeActivityDriver: PostureActivityDriver {
 
     func request(
         attributes: PostureActivityAttributes,
-        content: ActivityContent<PostureActivityAttributes.ContentState>
+        content: ActivityContent<PostureActivityAttributes.ContentState>,
+        wantsPushToken: Bool
     ) throws -> any PostureActivityHandle {
+        wantedPushToken.append(wantsPushToken)
         if let error = nextRequestError {
             throw error
         }
@@ -163,7 +174,8 @@ final class PostureLiveActivityTests: XCTestCase {
         XCTAssertFalse(live.isInDisconnectGrace)
         XCTAssertTrue(live.hasLiveActivity)
         XCTAssertEqual(driver.createdHandles.count, 1, "Must reuse existing activity in background")
-        XCTAssertEqual(handle.updates.last?.state.posture, .upright)
+        // No push route here, so the card off screen claims no posture.
+        XCTAssertEqual(handle.updates.last?.state.posture, .inBackground)
     }
 
     @MainActor
@@ -329,7 +341,10 @@ final class PostureLiveActivityTests: XCTestCase {
             live.update(.init(posture: .upright, goodMinutes: 0))
             await live.flushPendingOperations()
             let content = try XCTUnwrap(driver.createdHandles[0].updates.last)
-            XCTAssertEqual(content.state.validUntil, now.addingTimeInterval(60))
+            // With no push route the card off screen is neutral and lasts longer.
+            let deadline: TimeInterval = driver.isForegroundActive ? 60 : 600
+            XCTAssertEqual(content.state.validUntil, now.addingTimeInterval(deadline))
+            XCTAssertEqual(content.state.posture, driver.isForegroundActive ? .upright : .inBackground)
             XCTAssertEqual(content.state.validUntil, content.staleDate)
         }
     }

@@ -545,6 +545,7 @@ final class AppStore: ObservableObject {
         let returning = inBackground
         inBackground = false
         leavingForeground = false
+        postureLiveActivity.enterForeground()
         engine.isInBackground = false
         activeSource.setBackground(false)
         if returning {
@@ -621,6 +622,10 @@ final class AppStore: ObservableObject {
         TrackingLog.note("inactive")
         resumeSensingIfPaused()
         startWantedSound()
+        // `.inactive` also comes on the way back from the background.
+        if isTrackingSession && !inBackground && isBackgroundTrackingActive {
+            postureLiveActivity.leaveForeground(liveActivityState)
+        }
     }
 
     private func offerBackgroundHint(now: Date = Date()) {

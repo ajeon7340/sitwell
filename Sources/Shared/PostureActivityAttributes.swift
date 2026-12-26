@@ -13,6 +13,8 @@ struct PostureActivityAttributes: ActivityAttributes {
             case backgroundOff
             /// No upright baseline yet, and one is never taken while the app is in the background.
             case needsSetup
+            /// Measuring off screen with no way to update the card, so it claims no posture.
+            case inBackground
         }
 
         enum Accent { case green, orange, neutral, paused, outdated }
@@ -63,7 +65,7 @@ struct PostureActivityAttributes: ActivityAttributes {
             switch posture {
             case .upright, .calibrating, .needsSetup: return "\(prefix)LiveUpright"
             case .slouching: return "\(prefix)LiveSlouch"
-            case .paused, .backgroundOff: return "\(prefix)LiveResting"
+            case .paused, .backgroundOff, .inBackground: return "\(prefix)LiveResting"
             }
         }
     }

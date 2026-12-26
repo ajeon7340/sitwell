@@ -246,6 +246,8 @@
 	</array>
 	<key>SitwellBannerAdUnitID</key>
 	<string>$(SITWELL_BANNER_AD_UNIT_ID)</string>
+	<key>SitwellLiveActivityRelayURL</key>
+	<string>$(SITWELL_LIVE_ACTIVITY_RELAY_URL)</string>
 	<key>SitwellRewardedAdUnitID</key>
 	<string>$(SITWELL_REWARDED_AD_UNIT_ID)</string>
 	<key>UIBackgroundModes</key>

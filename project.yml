@@ -55,6 +55,7 @@ targets:
           - remote-notification
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
+        SitwellLiveActivityRelayURL: "$(SITWELL_LIVE_ACTIVITY_RELAY_URL)"
         GADApplicationIdentifier: "$(SITWELL_ADMOB_APP_ID)"
         SitwellBannerAdUnitID: "$(SITWELL_BANNER_AD_UNIT_ID)"
         SitwellRewardedAdUnitID: "$(SITWELL_REWARDED_AD_UNIT_ID)"
@@ -129,6 +130,8 @@ targets:
           - CloudKit
     settings:
       base:
+        # HTTPS endpoint of server/live-activity-relay. Empty turns Live Activity pushes off.
+        SITWELL_LIVE_ACTIVITY_RELAY_URL: ""
         PRODUCT_BUNDLE_IDENTIFIER: ee.diem.sitwell
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -209,6 +212,9 @@ targets:
       - path: Tests
       # Local StoreKit products for the simulator and tests; never part of the app.
       - path: StoreKit
+        buildPhase: resources
+      # Payloads the relay's tests prove it builds; the app must decode the same files.
+      - path: server/live-activity-relay/test/fixtures
         buildPhase: resources
     dependencies:
       - target: Sitwell
