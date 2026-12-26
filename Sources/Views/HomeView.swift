@@ -57,6 +57,14 @@ struct HomeView: View {
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
+            #if DEBUG
+            // SC_SHEET=focusSound opens Focus Sound, for screenshots.
+            .onAppear {
+                if ProcessInfo.processInfo.environment["SC_SHEET"] == "focusSound" {
+                    showFocusSoundSheet = true
+                }
+            }
+            #endif
             .sheet(isPresented: $showFocusSoundSheet) {
                 FocusSoundSheet().environmentObject(store)
                     .presentationDetents([.medium, .large])
@@ -1208,6 +1216,15 @@ struct FocusSoundSheet: View {
                             .tint(companionTint)
                             .accessibilityLabel("Focus Sound volume")
                             .accessibilityValue("\(Int((store.settings.focusSoundVolume * 100).rounded())) percent")
+                        // Centre mark: the middle of the slider is the normal level.
+                        VStack(spacing: 1) {
+                            Capsule().fill(Theme.subText).frame(width: 2, height: 5)
+                            Text("Normal")
+                                .font(Theme.rounded(.caption2, .medium))
+                                .foregroundStyle(Theme.subText)
+                                .lineLimit(1)
+                        }
+                        .accessibilityHidden(true)
                     }
                 }
                 .cardStyle(14)

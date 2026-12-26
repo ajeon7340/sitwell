@@ -9,14 +9,14 @@ final class FocusSoundTests: XCTestCase {
         let defaults = PostureSettings()
         XCTAssertFalse(defaults.focusSoundEnabled, "Must default off to preserve foreground-only mode until opted in")
         XCTAssertEqual(defaults.focusSoundKind, .brownNoise)
-        XCTAssertEqual(defaults.focusSoundVolume, 0.25, accuracy: 0.001)
+        XCTAssertEqual(defaults.focusSoundVolume, 0.5, accuracy: 0.001)
         XCTAssertTrue(defaults.focusSoundMixWithOthers)
         XCTAssertTrue(defaults.focusSoundPostureChime)
 
         let legacy = try JSONDecoder().decode(PostureSettings.self, from: Data(#"{"thresholdDegrees":18}"#.utf8))
         XCTAssertFalse(legacy.focusSoundEnabled)
         XCTAssertEqual(legacy.focusSoundKind, .brownNoise)
-        XCTAssertEqual(legacy.focusSoundVolume, 0.25, accuracy: 0.001)
+        XCTAssertEqual(legacy.focusSoundVolume, 0.5, accuracy: 0.001)
         XCTAssertTrue(legacy.focusSoundMixWithOthers)
         XCTAssertTrue(legacy.focusSoundPostureChime)
     }
@@ -39,6 +39,7 @@ final class FocusSoundTests: XCTestCase {
             let synth = FocusSoundSynthesizer(kind: kind, volume: PostureSettings.minFocusSoundVolume)
             var left = [Float](repeating: 0, count: frameCount)
             var right = [Float](repeating: 0, count: frameCount)
+            _ = render(synth, frames: 44_100) // past the fade-in: judge the settled level
 
             left.withUnsafeMutableBufferPointer { lBuf in
                 right.withUnsafeMutableBufferPointer { rBuf in
@@ -237,6 +238,98 @@ final class FocusSoundTests: XCTestCase {
 
     private func rms(_ samples: [Float]) -> Double {
         sqrt(samples.reduce(0) { $0 + Double($1 * $1) } / Double(samples.count))
+    }
+
+    // MARK: Volume scale
+
+    private func decibels(_ gain: Double, over reference: Double) -> Double {
+        20 * log10(gain / reference)
+    }
+
+    func testMiddleIsTheOldMinimumAndTheTopIsTheOldMaximum() {
+        let gain = PostureSettings.focusSoundGain
+        XCTAssertEqual(gain(PostureSettings.defaultFocusSoundVolume),
+                       PostureSettings.legacyFocusSoundGain(0.10), accuracy: 1e-12)
+        XCTAssertEqual(gain(PostureSettings.maxFocusSoundVolume),
+                       PostureSettings.legacyFocusSoundGain(1.0), accuracy: 1e-12)
+        XCTAssertEqual(decibels(gain(PostureSettings.minFocusSoundVolume), over: gain(0.5)), -12, accuracy: 1e-9)
+        XCTAssertGreaterThan(gain(PostureSettings.minFocusSoundVolume), 0.01, "Never silent")
+    }
+
+    func testVolumeStepsAreEvenInDecibels() {
+        let gains = (0...20).map { PostureSettings.focusSoundGain(Double($0) * 0.05) }
+        let steps = zip(gains.dropFirst(), gains).map { decibels($0, over: $1) }
+        for step in steps[..<10] { XCTAssertEqual(step, steps[0], accuracy: 1e-9) }
+        for step in steps[10...] { XCTAssertEqual(step, steps[10], accuracy: 1e-9) }
+        XCTAssertEqual(steps[0], 1.2, accuracy: 0.01)
+        XCTAssertEqual(steps[10], 1.64, accuracy: 0.01)
+    }
+
+    private func migratedVolume(_ volume: Double, from version: Int?) -> Double {
+        var old = PostureSettings()
+        old.focusSoundVolume = volume
+        return PostureSettings.migratingDefaults(old, from: version).focusSoundVolume
+    }
+
+    func testOldDefaultVolumesMoveToTheMiddle() {
+        XCTAssertEqual(migratedVolume(0.25, from: nil), 0.5)
+        XCTAssertEqual(migratedVolume(0.25, from: 1), 0.5)
+        XCTAssertEqual(migratedVolume(0.35, from: nil), 0.5)
+    }
+
+    func testChosenVolumesKeepTheirLoudness() {
+        // 0.35 picked after it stopped being the default is a choice, as is every step
+        // of the old slider.
+        let steps = (2...20).map { Double($0) * 0.05 }.filter { abs($0 - 0.25) > 0.001 }
+        for (version, volume) in [(1, 0.35)] + steps.filter({ abs($0 - 0.35) > 0.001 }).flatMap({ [(0, $0), (1, $0)] }) {
+            let migrated = migratedVolume(volume, from: version == 0 ? nil : version)
+            XCTAssertEqual(decibels(PostureSettings.focusSoundGain(migrated),
+                                    over: PostureSettings.legacyFocusSoundGain(volume)),
+                           0, accuracy: 1e-9, "\(volume) from \(version)")
+        }
+        XCTAssertEqual(migratedVolume(0.10, from: nil), 0.5, "The old minimum is exactly the middle")
+        XCTAssertEqual(migratedVolume(0.10, from: 1), 0.5)
+        XCTAssertEqual(migratedVolume(1.0, from: 1), 1.0, accuracy: 1e-9)
+    }
+
+    func testVolumeIsConvertedOnlyOnce() throws {
+        XCTAssertEqual(PostureSettings.currentDefaultsVersion, 2)
+        for volume in [0.0, 0.25, 0.35, 0.5, 0.8] {
+            XCTAssertEqual(migratedVolume(volume, from: 2), volume, "Fresh installs and later launches")
+        }
+        // First launch after the update, then a relaunch from what that launch saved.
+        var old = PostureSettings()
+        old.focusSoundVolume = 0.6
+        let first = PostureSettings.migratingDefaults(old, from: 1)
+        let saved = try JSONDecoder().decode(PostureSettings.self, from: JSONEncoder().encode(first))
+        XCTAssertEqual(PostureSettings.migratingDefaults(saved, from: 2), first)
+    }
+
+    func testPreFocusSoundSaveStaysAtMiddleAfterMigration() throws {
+        let legacy = try JSONDecoder().decode(PostureSettings.self, from: Data(#"{"thresholdDegrees":18}"#.utf8))
+        let migrated = PostureSettings.migratingDefaults(legacy, from: nil)
+        XCTAssertEqual(migrated.focusSoundVolume, PostureSettings.defaultFocusSoundVolume, accuracy: 1e-12)
+    }
+
+    func testAllThreeSoundscapesScaleDownAndUpFromMiddle() {
+        for kind in FocusSoundKind.allCases {
+            let quiet = FocusSoundSynthesizer(kind: kind, volume: PostureSettings.minFocusSoundVolume)
+            let middle = FocusSoundSynthesizer(kind: kind, volume: PostureSettings.defaultFocusSoundVolume)
+            let loud = FocusSoundSynthesizer(kind: kind, volume: PostureSettings.maxFocusSoundVolume)
+            _ = render(quiet, frames: 44_100)
+            _ = render(middle, frames: 44_100)
+            _ = render(loud, frames: 44_100)
+
+            let quietRMS = rms(render(quiet, frames: 44_100))
+            let middleRMS = rms(render(middle, frames: 44_100))
+            let loudRMS = rms(render(loud, frames: 44_100))
+
+            XCTAssertGreaterThan(quietRMS, 0.001, "\(kind) must stay audible at slider minimum")
+            XCTAssertLessThan(quietRMS, middleRMS, "\(kind) must get quieter below middle")
+            XCTAssertLessThan(middleRMS, loudRMS, "\(kind) must get louder above middle")
+            XCTAssertEqual(decibels(quietRMS, over: middleRMS), -12, accuracy: 0.6,
+                           "\(kind) bottom should sit ~12 dB below middle")
+        }
     }
 
     func testAppInfoPlistDeclaresAudioBackgroundMode() {

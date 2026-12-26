@@ -194,17 +194,7 @@ final class BackgroundTrackingTests: XCTestCase {
         XCTAssertEqual(engine.baseline ?? 0, 10, accuracy: 0.5)
     }
 
-    // MARK: Default volume
-
-    func testOldDefaultVolumeMovesOnceAndChosenValuesStay() {
-        var old = PostureSettings()
-        old.focusSoundVolume = 0.35
-        XCTAssertEqual(PostureSettings.migratingDefaults(old, from: nil).focusSoundVolume, 0.25)
-        XCTAssertEqual(PostureSettings.migratingDefaults(old, from: 1).focusSoundVolume, 0.35,
-                       "0.35 picked after the move is a choice")
-        old.focusSoundVolume = 0.5
-        XCTAssertEqual(PostureSettings.migratingDefaults(old, from: nil).focusSoundVolume, 0.5)
-    }
+    // MARK: Old defaults
 
     func testOldTimingDefaultsMoveOnlyOnce() {
         var old = PostureSettings()
@@ -212,13 +202,6 @@ final class BackgroundTrackingTests: XCTestCase {
         old.cooldownSeconds = 30
         XCTAssertEqual(PostureSettings.migratingDefaults(old, from: nil).sustainedSeconds, 5)
         XCTAssertEqual(PostureSettings.migratingDefaults(old, from: 1).sustainedSeconds, 20)
-    }
-
-    func testNewDefaultIsALittleQuieter() {
-        func gain(_ volume: Double) -> Double { 0.035 + pow(volume, 1.55) * 0.24 }
-        let change = 20 * log10(gain(PostureSettings.defaultFocusSoundVolume) / gain(0.35))
-        XCTAssertLessThan(change, -1.5)
-        XCTAssertGreaterThan(change, -4)
     }
 
     // MARK: Explanation card

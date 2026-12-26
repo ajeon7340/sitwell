@@ -36,25 +36,63 @@ enum FocusSoundKind: String, Codable, CaseIterable, Identifiable {
 
 /// User-tunable detection and sharing parameters. Defaults: threshold 15°, hold 5s, quiet 5s.
 struct PostureSettings: Codable, Equatable {
-    /// Minimum audible volume when Focus Sound is active (never silent audio).
-    static let minFocusSoundVolume: Double = 0.10
+    /// Focus Sound slider range. The bottom is quiet but never silent (see `focusSoundGain`),
+    /// and the middle is the normal level.
+    static let minFocusSoundVolume: Double = 0.0
     static let maxFocusSoundVolume: Double = 1.0
-    static let defaultFocusSoundVolume: Double = 0.25
+    static let defaultFocusSoundVolume: Double = 0.5
+
+    /// Output gain at the middle: what the slider's minimum (0.10) gave up to 1.0.7 (47).
+    static let normalFocusSoundGain = legacyFocusSoundGain(0.10)
+    static let maxFocusSoundGain = legacyFocusSoundGain(1.0)
+    /// How far the bottom of the slider sits below the normal level.
+    static let focusSoundQuietRangeDB: Double = 12
+
+    /// Gain for a slider value: even steps in decibels, down from the normal level in the
+    /// lower half and up to the old maximum in the upper half.
+    static func focusSoundGain(_ volume: Double) -> Double {
+        let offset = (clampedFocusSoundVolume(volume) - 0.5) * 2
+        let rangeDB = offset < 0 ? focusSoundQuietRangeDB
+            : 20 * log10(maxFocusSoundGain / normalFocusSoundGain)
+        return normalFocusSoundGain * pow(10, offset * rangeDB / 20)
+    }
+
+    /// The curve before the slider was re-centred. Only for converting old saves.
+    static func legacyFocusSoundGain(_ volume: Double) -> Double {
+        0.035 + pow(volume, 1.55) * 0.24
+    }
+
+    /// The slider value that sounds exactly as loud as `volume` did on the old scale.
+    static func focusSoundVolume(fromLegacy volume: Double) -> Double {
+        let decibels = 20 * log10(legacyFocusSoundGain(max(0.10, volume)) / normalFocusSoundGain)
+        let maxDecibels = 20 * log10(maxFocusSoundGain / normalFocusSoundGain)
+        return clampedFocusSoundVolume(0.5 + 0.5 * decibels / maxDecibels)
+    }
 
     /// Version of the shipped defaults a save has been brought up to.
-    static let currentDefaultsVersion = 1
+    static let currentDefaultsVersion = 2
 
     /// Moves people still on an old shipped default to the new one. Runs once per save
     /// (`version` is nil before this existed), so a value chosen afterwards is kept.
     static func migratingDefaults(_ settings: PostureSettings, from version: Int?) -> PostureSettings {
-        guard (version ?? 0) < currentDefaultsVersion else { return settings }
+        let version = version ?? 0
         var result = settings
-        if result.sustainedSeconds == 20 && result.cooldownSeconds == 30 {
+        if version < 1 && result.sustainedSeconds == 20 && result.cooldownSeconds == 30 {
             result.sustainedSeconds = 5
             result.cooldownSeconds = 5
         }
-        if abs(result.focusSoundVolume - 0.35) < 0.001 {
-            result.focusSoundVolume = defaultFocusSoundVolume
+        if version < 2 {
+            // The volume scale changed. A pre-Focus-Sound save that had no saved volume
+            // already fell back to the new middle on decode; otherwise an old default
+            // (0.35 only if it never moved to 0.25) goes to the new middle and a chosen
+            // level keeps its loudness.
+            if result.hasSavedFocusSoundVolume.value {
+                let volume = result.focusSoundVolume
+                let onOldDefault = abs(volume - 0.25) < 0.001 || (version < 1 && abs(volume - 0.35) < 0.001)
+                result.focusSoundVolume = onOldDefault ? defaultFocusSoundVolume
+                    : focusSoundVolume(fromLegacy: volume)
+            }
+            result.hasSavedFocusSoundVolume.value = true
         }
         return result
     }
@@ -106,6 +144,24 @@ struct PostureSettings: Codable, Equatable {
     /// How often you can nudge the same friend (minutes).
     var nudgeCooldownMinutes: Double = 5
 
+    /// Tracks whether `focusSoundVolume` came from a decoded save or fell back to the
+    /// current default because the key predates Focus Sound. Excluded from persistence
+    /// and equality.
+    private struct IgnoredInEquality<Value>: Equatable {
+        var value: Value
+        static func == (lhs: Self, rhs: Self) -> Bool { true }
+    }
+    private var hasSavedFocusSoundVolume = IgnoredInEquality(value: true)
+
+    private enum CodingKeys: String, CodingKey {
+        case thresholdDegrees, sustainedSeconds, cooldownSeconds, dailyUprightGoalMinutes
+        case alertHaptics, alertSound, alertBanner
+        case notificationsEnabled, sessionNotices
+        case focusSoundEnabled, focusSoundManuallyDisabled, focusSoundKind, focusSoundVolume
+        case focusSoundMixWithOthers, focusSoundPostureChime
+        case shareSlouchAlerts, friendAlertMinutes, shareLiveStatus, nudgeCooldownMinutes
+    }
+
     init() {}
 
     // Every key is optional on decode, so adding a setting never resets a saved one.
@@ -125,8 +181,13 @@ struct PostureSettings: Codable, Equatable {
         focusSoundManuallyDisabled = try c.decodeIfPresent(Bool.self, forKey: .focusSoundManuallyDisabled) ?? false
         focusSoundEnabled = try c.decodeIfPresent(Bool.self, forKey: .focusSoundEnabled) ?? d.focusSoundEnabled
         focusSoundKind = try c.decodeIfPresent(FocusSoundKind.self, forKey: .focusSoundKind) ?? d.focusSoundKind
-        let decodedVolume = try c.decodeIfPresent(Double.self, forKey: .focusSoundVolume) ?? d.focusSoundVolume
-        focusSoundVolume = Self.clampedFocusSoundVolume(decodedVolume)
+        if let decodedVolume = try c.decodeIfPresent(Double.self, forKey: .focusSoundVolume) {
+            focusSoundVolume = Self.clampedFocusSoundVolume(decodedVolume)
+            hasSavedFocusSoundVolume = IgnoredInEquality(value: true)
+        } else {
+            focusSoundVolume = d.focusSoundVolume
+            hasSavedFocusSoundVolume = IgnoredInEquality(value: false)
+        }
         focusSoundMixWithOthers = try c.decodeIfPresent(Bool.self, forKey: .focusSoundMixWithOthers) ?? d.focusSoundMixWithOthers
         focusSoundPostureChime = try c.decodeIfPresent(Bool.self, forKey: .focusSoundPostureChime) ?? d.focusSoundPostureChime
         shareSlouchAlerts = try c.decodeIfPresent(Bool.self, forKey: .shareSlouchAlerts) ?? d.shareSlouchAlerts

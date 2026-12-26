@@ -150,10 +150,9 @@ final class FocusSoundSynthesizer {
             chimePhase2 = 0
         }
 
-        // Perceptual volume curve with an audible minimum floor so Focus Sound is
-        // always genuine ambient audio while active.
-        let normalized = Float(PostureSettings.clampedFocusSoundVolume(params.volume))
-        let targetGain = 0.035 + powf(normalized, 1.55) * 0.24
+        // Never silent, even at the bottom of the slider, so Focus Sound is always genuine
+        // ambient audio while active.
+        let targetGain = Float(PostureSettings.focusSoundGain(params.volume))
         let gainSlew = min(1, 1.0 / max(1, sr * 0.18))   // ~180 ms click-free fade
 
         // Linear ducking ramps: quick on the way down, gentler on the way back.
