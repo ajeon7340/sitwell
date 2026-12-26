@@ -41,7 +41,9 @@ final class PremiumPlansTests: XCTestCase {
 
     func testTrialWordingNamesLengthPriceAndRenewal() {
         XCTAssertEqual(PremiumPlans.terms(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)),
-                       "Free for 1 month, then $20.00 per year. Auto-renews unless cancelled at least 24 hours before the period ends.")
+                       "1 month free, then $20.00/year · Auto-renews")
+        XCTAssertEqual(PremiumPlans.spokenTerms(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)),
+                       "1 month free, then $20.00 per year. Renews automatically.")
         XCTAssertEqual(PremiumPlans.buttonTitle(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)),
                        "Start free trial")
     }
@@ -50,20 +52,41 @@ final class PremiumPlansTests: XCTestCase {
     /// one, buying would start it, so the button and small print have to say so.
     func testAMonthlyTrialStillReportedIsWordedButNotTagged() {
         XCTAssertEqual(PremiumPlans.terms(trial: Length(.week, 2), price: "$1.99", period: Length(.month, 1)),
-                       "Free for 2 weeks, then $1.99 per month. Auto-renews unless cancelled at least 24 hours before the period ends.")
+                       "2 weeks free, then $1.99/month · Auto-renews")
         XCTAssertEqual(PremiumPlans.buttonTitle(trial: Length(.week, 2), price: "$1.99", period: Length(.month, 1)),
                        "Start free trial")
     }
 
     func testNoTrialWordingNeverMentionsOne() {
-        let terms = PremiumPlans.terms(trial: nil, price: "$1.99", period: Length(.month, 1))
-        let button = PremiumPlans.buttonTitle(trial: nil, price: "$1.99", period: Length(.month, 1))
-        XCTAssertEqual(terms, "$1.99 per month. Auto-renews unless cancelled at least 24 hours before the period ends.")
+        let period = Length(.month, 1)
+        let terms = PremiumPlans.terms(trial: nil, price: "$1.99", period: period)
+        let button = PremiumPlans.buttonTitle(trial: nil, price: "$1.99", period: period)
+        XCTAssertEqual(terms, "$1.99/month · Auto-renews")
         XCTAssertEqual(button, "Subscribe for $1.99 per month")
-        for text in [terms, button] {
+        let spoken = PremiumPlans.spokenTerms(trial: nil, price: "$1.99", period: period)
+        let details = PremiumPlans.details(trial: nil, price: "$1.99", period: period)
+        for text in [terms, button, spoken] + details {
             XCTAssertFalse(text.localizedCaseInsensitiveContains("free"))
             XCTAssertFalse(text.localizedCaseInsensitiveContains("trial"))
         }
+    }
+
+    func testDetailsNameTrialPriceRenewalCancellationAndAccount() {
+        XCTAssertEqual(PremiumPlans.details(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)), [
+            "Free for 1 month, then $20.00 per year.",
+            "Renews automatically until you cancel.",
+            "Cancel at least 24 hours before the trial or period ends to avoid the next charge.",
+            "To cancel, open Settings, tap your name, then Subscriptions.",
+            "Payment is charged to your Apple Account.",
+        ])
+        let paid = PremiumPlans.details(trial: nil, price: "$1.99", period: Length(.month, 1))
+        XCTAssertEqual(paid[0], "$1.99 per month.")
+        XCTAssertEqual(paid[2], "Cancel at least 24 hours before the period ends to avoid the next charge.")
+    }
+
+    func testPriceSuffix() {
+        XCTAssertEqual(Length(.year, 1).priceSuffix, "/year")
+        XCTAssertEqual(Length(.month, 3).priceSuffix, " every 3 months")
     }
 
     func testFreeTrialTagIsOnlyForAnEligibleYearlyPlan() {
