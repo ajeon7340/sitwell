@@ -47,7 +47,7 @@
             "internalID": "6000000012",
             "numberOfPeriods": 1,
             "paymentMode": "free",
-            "subscriptionPeriod": "P2W"
+            "subscriptionPeriod": "P1M"
           },
           "localizations": [
             {

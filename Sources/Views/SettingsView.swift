@@ -1,8 +1,8 @@
 import SwiftUI
 import StoreKit
 
-/// Settings, kept to the essentials: daily goal, reminders, Focus Sound, companion,
-/// subscription, permissions and help. Developer builds add a Debug card.
+/// Settings, kept to the essentials: subscription, companion, daily goal, reminders,
+/// Focus Sound, permissions and help. Developer builds add a Debug card.
 struct SettingsView: View {
     @EnvironmentObject var store: AppStore
     @EnvironmentObject private var ads: SitwellAds
@@ -33,11 +33,11 @@ struct SettingsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         ScreenHeader(title: "Settings") {}
+                        premiumCard
+                        companionCard
                         goalCard
                         remindersCard
                         focusSoundCard
-                        companionCard
-                        premiumCard
                         SettingsGroup("Access & devices") {
                             DeviceAccessControls(access: $access, inSettings: true)
                         }

@@ -38,7 +38,7 @@ final class PremiumStoreKitTests: XCTestCase {
         return store
     }
 
-    func testEligibleAccountSeesBothPlansWithTwoWeekTrial() async throws {
+    func testEligibleAccountSeesEachPlansOwnTrial() async throws {
         try await requireWorkingSessions()
         let session = try session("Sitwell")
         defer { session.clearTransactions() }
@@ -47,9 +47,8 @@ final class PremiumStoreKitTests: XCTestCase {
         XCTAssertEqual(store.products.map(\.id), [PremiumStore.monthlyID, PremiumStore.yearlyID])
         XCTAssertFalse(store.isPremiumActive)
         XCTAssertEqual(store.offers.map(\.id), [PremiumStore.yearlyID, PremiumStore.monthlyID])
-        for offer in store.offers {
-            XCTAssertEqual(offer.trial, PremiumPlans.Length(.week, 2), offer.id)
-        }
+        XCTAssertEqual(store.offers.map(\.trial),
+                       [PremiumPlans.Length(.month, 1), PremiumPlans.Length(.week, 2)])
     }
 
     func testPurchaseActivatesRestoreKeepsItAndTrialIsUsedUpForTheGroup() async throws {

@@ -46,6 +46,14 @@ final class PremiumPlansTests: XCTestCase {
                        "Start free trial")
     }
 
+    /// The plans have different trials: one month on yearly, two weeks on monthly.
+    func testEachPlansTrialIsWordedInItsOwnLength() {
+        XCTAssertEqual(PremiumPlans.terms(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)),
+                       "Free for 1 month, then $20.00 per year. Renews automatically until cancelled.")
+        XCTAssertEqual(PremiumPlans.terms(trial: Length(.week, 2), price: "$1.99", period: Length(.month, 1)),
+                       "Free for 2 weeks, then $1.99 per month. Renews automatically until cancelled.")
+    }
+
     func testNoTrialWordingNeverMentionsOne() {
         let terms = PremiumPlans.terms(trial: nil, price: "$1.99", period: Length(.month, 1))
         let button = PremiumPlans.buttonTitle(trial: nil, price: "$1.99", period: Length(.month, 1))
