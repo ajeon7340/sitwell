@@ -48,7 +48,7 @@ final class PremiumStoreKitTests: XCTestCase {
         XCTAssertFalse(store.isPremiumActive)
         XCTAssertEqual(store.offers.map(\.id), [PremiumStore.yearlyID, PremiumStore.monthlyID])
         XCTAssertEqual(store.offers.map(\.trial),
-                       [PremiumPlans.Length(.month, 1), PremiumPlans.Length(.week, 2)])
+                       [PremiumPlans.Length(.month, 1), nil])
     }
 
     func testPurchaseActivatesRestoreKeepsItAndTrialIsUsedUpForTheGroup() async throws {

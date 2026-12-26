@@ -40,18 +40,19 @@ final class PremiumPlansTests: XCTestCase {
     }
 
     func testTrialWordingNamesLengthPriceAndRenewal() {
-        XCTAssertEqual(PremiumPlans.terms(trial: Length(.week, 2), price: "$20.00", period: Length(.year, 1)),
-                       "Free for 2 weeks, then $20.00 per year. Auto-renews unless cancelled at least 24 hours before the period ends.")
-        XCTAssertEqual(PremiumPlans.buttonTitle(trial: Length(.week, 2), price: "$20.00", period: Length(.year, 1)),
+        XCTAssertEqual(PremiumPlans.terms(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)),
+                       "Free for 1 month, then $20.00 per year. Auto-renews unless cancelled at least 24 hours before the period ends.")
+        XCTAssertEqual(PremiumPlans.buttonTitle(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)),
                        "Start free trial")
     }
 
-    /// The plans have different trials: one month on yearly, two weeks on monthly.
-    func testEachPlansTrialIsWordedInItsOwnLength() {
-        XCTAssertEqual(PremiumPlans.terms(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)),
-                       "Free for 1 month, then $20.00 per year. Auto-renews unless cancelled at least 24 hours before the period ends.")
+    /// Only yearly is meant to have a trial, but while the store still reports a monthly
+    /// one, buying would start it, so the button and small print have to say so.
+    func testAMonthlyTrialStillReportedIsWordedButNotTagged() {
         XCTAssertEqual(PremiumPlans.terms(trial: Length(.week, 2), price: "$1.99", period: Length(.month, 1)),
                        "Free for 2 weeks, then $1.99 per month. Auto-renews unless cancelled at least 24 hours before the period ends.")
+        XCTAssertEqual(PremiumPlans.buttonTitle(trial: Length(.week, 2), price: "$1.99", period: Length(.month, 1)),
+                       "Start free trial")
     }
 
     func testNoTrialWordingNeverMentionsOne() {
@@ -65,15 +66,20 @@ final class PremiumPlansTests: XCTestCase {
         }
     }
 
-    func testFreeTrialTagIsOnlyForAnEligibleMonthlyPlan() {
-        func offer(_ id: String, trial: Length?) -> PremiumPlans.Offer {
-            PremiumPlans.Offer(id: id, price: 2, displayPrice: "$1.99", perMonth: nil,
-                               period: Length(.month, 1), trial: trial)
+    func testFreeTrialTagIsOnlyForAnEligibleYearlyPlan() {
+        func tags(yearly: Length?, monthly: Length?) -> [String?] {
+            [("y", yearly), ("m", monthly)].map { id, trial in
+                PremiumPlans.trialTag(for: PremiumPlans.Offer(
+                    id: id, price: 2, displayPrice: "$1.99", perMonth: nil,
+                    period: Length(.month, 1), trial: trial), yearlyID: "y")
+            }
         }
-        XCTAssertEqual(PremiumPlans.trialTag(for: offer("m", trial: Length(.week, 2)), monthlyID: "m"), "Free trial")
+        let month = Length(.month, 1), weeks = Length(.week, 2)
+        XCTAssertEqual(tags(yearly: month, monthly: nil), ["Free trial", nil])
         // Not offered, or this account already used it.
-        XCTAssertNil(PremiumPlans.trialTag(for: offer("m", trial: nil), monthlyID: "m"))
-        // Yearly has its own trial but no tag.
-        XCTAssertNil(PremiumPlans.trialTag(for: offer("y", trial: Length(.month, 1)), monthlyID: "m"))
+        XCTAssertEqual(tags(yearly: nil, monthly: nil), [nil, nil])
+        // The store has not caught up with the monthly offer's removal.
+        XCTAssertEqual(tags(yearly: month, monthly: weeks), ["Free trial", nil])
+        XCTAssertEqual(tags(yearly: nil, monthly: weeks), [nil, nil])
     }
 }

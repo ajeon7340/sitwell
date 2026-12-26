@@ -44,7 +44,7 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
         case .upright: return "Great posture · keep it up"
         case .slouching: return "Lift your head and lengthen"
         case .paused: return "Open Sitwell if it stays"
-        case .backgroundOff: return "Tap to turn on Focus Sound"
+        case .backgroundOff: return "Open Sitwell for Focus Sound"
         case .needsSetup: return "Open Sitwell to set posture"
         }
     }

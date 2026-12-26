@@ -238,7 +238,7 @@ struct PremiumSheet: View {
         let isSelected = product.id == selected?.id
         let isYearly = product.id == PremiumStore.yearlyID
         let badge = isYearly ? saving.map { "Save \($0)%" } : nil
-        let trialTag = PremiumPlans.trialTag(for: product, monthlyID: PremiumStore.monthlyID)
+        let trialTag = PremiumPlans.trialTag(for: product, yearlyID: PremiumStore.yearlyID)
         let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
 
         return Button {

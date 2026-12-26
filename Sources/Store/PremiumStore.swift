@@ -68,11 +68,10 @@ final class PremiumStore: ObservableObject {
         guard let state = Self.debugState else { return nil }
         let offersTrial = state != "notrial"
         let yearlyTrial: PremiumPlans.Length? = offersTrial ? .init(.month, 1) : nil
-        let monthlyTrial: PremiumPlans.Length? = offersTrial ? .init(.week, 2) : nil
         let yearly = PremiumPlans.Offer(id: Self.yearlyID, price: 20, displayPrice: "$20.00",
                                         perMonth: "$1.67", period: .init(.year, 1), trial: yearlyTrial)
         let monthly = PremiumPlans.Offer(id: Self.monthlyID, price: Decimal(199) / 100, displayPrice: "$1.99",
-                                         perMonth: nil, period: .init(.month, 1), trial: monthlyTrial)
+                                         perMonth: nil, period: .init(.month, 1), trial: nil)
         switch state {
         case "none", "loading": return []
         case "monthly": return [monthly]

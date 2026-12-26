@@ -68,9 +68,10 @@ enum PremiumPlans {
         return "Free for \(trial.text), then \(price) \(period.perText). \(renewal)"
     }
 
-    /// The tag on a plan card. Only monthly carries one, and only while this account can
-    /// still start its trial (`Offer.trial` is nil otherwise).
-    static func trialTag(for offer: Offer, monthlyID: String) -> String? {
-        offer.id == monthlyID && offer.trial != nil ? "Free trial" : nil
+    /// The tag on a plan card. Only yearly is offered with a trial, so only it is tagged,
+    /// and only while this account can still start it. A monthly trial the store may still
+    /// report is left untagged; the button and small print keep describing it.
+    static func trialTag(for offer: Offer, yearlyID: String) -> String? {
+        offer.id == yearlyID && offer.trial != nil ? "Free trial" : nil
     }
 }
