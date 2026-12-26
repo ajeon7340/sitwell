@@ -436,7 +436,8 @@ struct PremiumSheet: View {
     /// One row when it fits; larger type breaks it into two rows, then a column.
     private var footer: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
+            // Spacing comes from the words themselves, so every dot sits midway.
+            HStack(spacing: 9) {
                 if !premium.isPremiumActive {
                     restoreButton
                     separator
@@ -444,7 +445,10 @@ struct PremiumSheet: View {
                 termsButton
                 separator
                 privacyButton
-                infoButton
+                if showsInfoButton {
+                    separator
+                    infoButton
+                }
             }
             VStack(spacing: 0) {
                 HStack(spacing: 20) {
@@ -498,8 +502,7 @@ struct PremiumSheet: View {
             Button { showsDetails = true } label: {
                 Image(systemName: "info.circle")
                     .font(.body.weight(.semibold))
-                    .frame(minWidth: Theme.controlSize, minHeight: Theme.controlSize)
-                    .contentShape(Rectangle())
+                    .tapArea(extending: 14)
             }
             .accessibilityLabel("Subscription details")
         }
@@ -510,10 +513,20 @@ struct PremiumSheet: View {
         Button(action: action) {
             Text(title)
                 .fixedSize()
-                .frame(minWidth: Theme.controlSize, minHeight: Theme.controlSize)
-                .contentShape(Rectangle())
+                .tapArea(extending: 6)
         }
         .accessibilityLabel(spoken)
+    }
+}
+
+private extension View {
+    /// A 44 pt tall target that reaches `side` points past each edge without taking up
+    /// that room. The footer's gaps are wide enough that neighbors never overlap.
+    func tapArea(extending side: CGFloat) -> some View {
+        frame(minHeight: Theme.controlSize)
+            .padding(.horizontal, side)
+            .contentShape(Rectangle())
+            .padding(.horizontal, -side)
     }
 }
 
