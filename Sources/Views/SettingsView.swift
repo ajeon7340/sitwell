@@ -183,7 +183,8 @@ struct SettingsView: View {
                 RowLabel(icon: store.premium.isPremiumActive ? "checkmark.seal.fill" : "sparkles",
                          tint: store.premium.isPremiumActive ? Theme.green : Theme.coin,
                          title: store.premium.isPremiumActive ? "Premium active" : "Explore Premium",
-                         subtitle: premiumSubtitle) {
+                         subtitle: premiumSubtitle,
+                         stacksTrailing: true) {
                     HStack(spacing: 5) {
                         if store.premium.isPremiumActive, let planPrice = store.premium.activePlanPrice {
                             Text(planPrice)
@@ -614,13 +615,20 @@ struct RowLabel<Trailing: View>: View {
     let tint: Color
     let title: String
     var subtitle: String? = nil
+    /// At accessibility text sizes, put the trailing content under the text so
+    /// words don't break in a narrow column.
+    var stacksTrailing = false
     @ViewBuilder var trailing: Trailing
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(icon: String, tint: Color, title: String, subtitle: String? = nil,
-         @ViewBuilder trailing: () -> Trailing) {
+         stacksTrailing: Bool = false, @ViewBuilder trailing: () -> Trailing) {
         self.icon = icon; self.tint = tint; self.title = title; self.subtitle = subtitle
+        self.stacksTrailing = stacksTrailing
         self.trailing = trailing()
     }
+
+    private var isStacked: Bool { stacksTrailing && typeSize.isAccessibilitySize }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -635,9 +643,10 @@ struct RowLabel<Trailing: View>: View {
                         .foregroundStyle(Theme.subText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if isStacked { trailing.padding(.top, 4) }
             }
             Spacer(minLength: 8)
-            trailing
+            if !isStacked { trailing }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
