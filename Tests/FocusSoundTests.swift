@@ -1,4 +1,5 @@
 import AVFAudio
+import UIKit
 import XCTest
 @testable import Sitwell
 
@@ -279,5 +280,18 @@ final class FocusSoundTests: XCTestCase {
 
         s.focusSoundEnabled = false
         store.updateSettings(s)
+    }
+
+    /// Today must not change height when the notice changes: 343 pt is the text width on
+    /// the narrowest supported iPhone (375 pt less the screen padding).
+    @MainActor
+    func testTodayNoticesFitOneLineOnSmallIPhone() {
+        let size: CGFloat = 13 // .footnote at the default text size
+        let base = UIFont.systemFont(ofSize: size, weight: .medium)
+        let font = base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? base
+        for notice in [AppStore.openAppNotice, AppStore.backgroundActiveNotice,
+                       AppStore.soundInterruptedNotice, AppStore.soundReadyNotice] {
+            XCTAssertLessThanOrEqual((notice as NSString).size(withAttributes: [.font: font]).width, 343, notice)
+        }
     }
 }

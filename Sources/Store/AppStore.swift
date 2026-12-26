@@ -116,7 +116,11 @@ final class AppStore: ObservableObject {
     private var smoothedAvatarDeviation: Double = 0
     private var lastAvatarPosePublish: TimeInterval = -Double.infinity
     /// Shown on Today and in onboarding when Focus Sound is off.
-    static let openAppNotice = "Tracking stops when you leave Sitwell. To track in the background, turn on Focus Sound."
+    static let openAppNotice = "Turn on Focus Sound to track in the background."
+    // Each notice fits one line on the smallest iPhone, so Today doesn't move when it changes.
+    static let backgroundActiveNotice = "Tracking continues when your screen locks."
+    static let soundInterruptedNotice = "Focus Sound paused. Resumes after other audio."
+    static let soundReadyNotice = "Start tracking to measure in the background."
 
     /// True when Focus Sound is actively playing during a tracking session so iOS keeps
     /// AirPods posture sensing alive in the background and when the screen locks.
@@ -128,12 +132,12 @@ final class AppStore: ObservableObject {
     var trackingModeNotice: String {
         if settings.focusSoundEnabled {
             if isBackgroundTrackingActive {
-                return "Focus Sound is on — posture tracking continues in the background and when your screen locks."
+                return Self.backgroundActiveNotice
             }
             if focusSound.isInterrupted {
-                return "Focus Sound paused during another audio session and will resume when it ends."
+                return Self.soundInterruptedNotice
             }
-            return "Focus Sound is enabled — start tracking with AirPods to measure in the background."
+            return Self.soundReadyNotice
         }
         return Self.openAppNotice
     }

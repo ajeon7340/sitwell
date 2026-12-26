@@ -273,7 +273,7 @@ struct SettingsView: View {
 
     private var focusSoundCard: some View {
         SettingsGroup("Focus Sound",
-                      footer: "Calm audio that keeps posture tracking on when your screen locks.") {
+                      footer: "Keeps tracking on when your screen locks.") {
             ToggleRow(icon: store.settings.focusSoundKind.symbol, tint: companionTint,
                       title: "Focus Sound", isOn: settings.focusSoundEnabled)
             RowDivider()

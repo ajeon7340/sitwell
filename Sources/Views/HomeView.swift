@@ -99,9 +99,6 @@ struct HomeView: View {
                 alertsCard
             }
             dashboardCard
-            if store.showBackgroundHint && !store.settings.focusSoundEnabled {
-                backgroundHintCard
-            }
             focusSoundCard
             Text(store.trackingModeNotice)
                 .font(Theme.rounded(.footnote, .medium))
@@ -114,40 +111,6 @@ struct HomeView: View {
         .padding(.top, 6)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
-    }
-
-    private var backgroundHintCard: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "pause.circle.fill")
-                .foregroundStyle(Theme.coin)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Tracking stopped while you were away. Turn on Focus Sound to keep it going.")
-                    .font(Theme.rounded(.footnote, .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Turn on Focus Sound") {
-                    focusSoundEnabledBinding.wrappedValue = true
-                    store.showBackgroundHint = false
-                }
-                .font(Theme.rounded(.footnote, .bold))
-                .foregroundStyle(Theme.leafInk)
-                .frame(minHeight: 32)
-            }
-            Spacer(minLength: 4)
-            Button {
-                store.showBackgroundHint = false
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Theme.subText)
-                    .frame(width: 32, height: 32)
-            }
-            .accessibilityLabel("Dismiss")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Theme.coinLight, in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
     }
 
     private var focusSoundEnabledBinding: Binding<Bool> {
@@ -164,6 +127,9 @@ struct HomeView: View {
     private var focusSoundCard: some View {
         let enabled = store.settings.focusSoundEnabled
         let kind = store.settings.focusSoundKind
+        // Said once on return, in the subtitle's own line so nothing on Today moves.
+        let showsHint = store.showBackgroundHint && !enabled
+        let oneLine: Int? = dynamicTypeSize.isAccessibilitySize ? nil : 1
         let subtitle: String = {
             if store.isBackgroundTrackingActive {
                 if store.focusSound.isDucked {
@@ -177,11 +143,15 @@ struct HomeView: View {
             if enabled {
                 return "Starts with tracking · Tap to adjust"
             }
+            if showsHint {
+                return "Tracking stopped. Turn on here."
+            }
             return "Turn on to track in the background"
         }()
 
         return HStack(spacing: 10) {
             Button {
+                store.showBackgroundHint = false
                 showFocusSoundSheet = true
             } label: {
                 HStack(spacing: 10) {
@@ -199,7 +169,7 @@ struct HomeView: View {
                             Text(enabled ? "Focus Sound · \(kind.title)" : "Focus Sound")
                                 .font(Theme.rounded(.subheadline, .bold))
                                 .foregroundStyle(Theme.ink)
-                                .lineLimit(1)
+                                .lineLimit(oneLine)
                                 .minimumScaleFactor(0.85)
                             if store.isBackgroundTrackingActive {
                                 Circle()
@@ -210,8 +180,9 @@ struct HomeView: View {
                         }
                         Text(subtitle)
                             .font(Theme.rounded(.caption, .medium))
-                            .foregroundStyle(store.isBackgroundTrackingActive ? Theme.leafInk : Theme.subText)
-                            .lineLimit(1)
+                            .foregroundStyle(store.isBackgroundTrackingActive ? Theme.leafInk
+                                             : showsHint ? Theme.warnText : Theme.subText)
+                            .lineLimit(oneLine)
                             .minimumScaleFactor(0.85)
                     }
                     Spacer(minLength: 4)
@@ -220,6 +191,7 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(enabled ? "Focus Sound, \(kind.title)" : "Focus Sound")
+            .accessibilityValue(subtitle)
             .accessibilityHint("Opens Focus Sound options and volume controls.")
 
             Toggle("Focus Sound", isOn: focusSoundEnabledBinding)
@@ -232,7 +204,8 @@ struct HomeView: View {
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                .stroke(enabled ? companionTint.opacity(0.32) : Theme.ink.opacity(0.10), lineWidth: 1)
+                .stroke(enabled ? companionTint.opacity(0.32)
+                        : showsHint ? Theme.coin : Theme.ink.opacity(0.10), lineWidth: 1)
         )
         .shadow(color: Theme.ink.opacity(0.035), radius: 0, x: 0, y: 1)
     }
