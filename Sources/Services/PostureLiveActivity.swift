@@ -58,10 +58,33 @@ private final class ActivityKitHandle: PostureActivityHandle {
             task = .invalid
         }
         await activity.update(content)
+        logResult(of: content.state, hadTask: task != .invalid)
         if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
     }
 
+    private var newestSent: PostureActivityAttributes.ContentState?
+
+    /// ActivityKit reports no error, so read back what it holds, at once and a second
+    /// later. An update iOS refuses (it can, for an app that is only playing audio) shows
+    /// up as `applied=false` in the diagnostic log.
+    private func logResult(of sent: PostureActivityAttributes.ContentState, hadTask: Bool) {
+        newestSent = sent
+        let app = UIApplication.shared.applicationState
+        let remaining = UIApplication.shared.backgroundTimeRemaining
+        TrackingLog.note("activity update \(sent.posture.rawValue) app=\(app.logName) "
+            + "activity=\(activity.activityState) task=\(hadTask) "
+            + "bgTime=\(Int(min(remaining, 999))) applied=\(activity.content.state == sent)")
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, self.newestSent == sent else { return }
+            let held = self.activity.content.state
+            TrackingLog.note("activity shows \(held.posture.rawValue) wanted \(sent.posture.rawValue) "
+                + "applied=\(held == sent)")
+        }
+    }
+
     func end(dismissalPolicy: ActivityUIDismissalPolicy) async {
+        TrackingLog.note("activity end state=\(activity.activityState)")
         await activity.end(nil, dismissalPolicy: dismissalPolicy)
     }
 }
@@ -113,6 +136,10 @@ final class PostureLiveActivity {
         var staleInterval: TimeInterval = 300
         /// Minimum interval between keep-alive refreshes when state hasn't changed.
         var keepAliveInterval: TimeInterval = 120
+        /// Off screen both are short: if iOS stops taking our updates, the card turns
+        /// grey ("Open Sitwell") soon instead of keeping a posture colour that may be wrong.
+        var backgroundStaleInterval: TimeInterval = 90
+        var backgroundKeepAliveInterval: TimeInterval = 30
         /// How long a posture flip must remain stable before pushing to ActivityKit,
         /// preventing 15° threshold jitter from burning the update budget.
         var postureDebounceSeconds: TimeInterval = 1.5
@@ -239,7 +266,7 @@ final class PostureLiveActivity {
             activity = created
             lastSentState = state
             lastSentAt = currentNow
-            nextRefresh = currentNow.addingTimeInterval(config.keepAliveInterval)
+            nextRefresh = currentNow.addingTimeInterval(keepAliveInterval)
             pendingPostureCandidate = nil
             lastError = nil
             nextRequestAttempt = .distantPast
@@ -333,6 +360,17 @@ final class PostureLiveActivity {
         }
     }
 
+    /// Send now even if nothing changed: leaving the screen is the last moment an update
+    /// is sure to land, and it has to carry the short background stale date.
+    func refresh(_ state: State) {
+        guard let activity, isActivityAlive else { return update(state) }
+        sendPosture(state, to: activity, at: now())
+    }
+
+    private var keepAliveInterval: TimeInterval {
+        driver.isForegroundActive ? config.keepAliveInterval : config.backgroundKeepAliveInterval
+    }
+
     private func sendPosture(_ state: State, to activity: any PostureActivityHandle, at currentNow: Date) {
         sendImmediate(state, to: activity, at: currentNow)
         confirmAt = currentNow.addingTimeInterval(config.confirmAfterSeconds)
@@ -390,7 +428,7 @@ final class PostureLiveActivity {
     private func sendImmediate(_ state: State, to activity: any PostureActivityHandle, at currentNow: Date) {
         lastSentState = state
         lastSentAt = currentNow
-        nextRefresh = currentNow.addingTimeInterval(config.keepAliveInterval)
+        nextRefresh = currentNow.addingTimeInterval(keepAliveInterval)
         pendingPostureCandidate = nil
         confirmAt = nil
         TrackingLog.note("live activity send \(state.posture.rawValue)")
@@ -405,9 +443,10 @@ final class PostureLiveActivity {
     }
 
     private func content(_ state: State, at currentNow: Date) -> ActivityContent<State> {
-        // Give plenty of headroom past our 2-minute keep-alive interval so active
-        // Focus Sound background sessions stay fresh without burning update budget.
-        ActivityContent(state: state, staleDate: currentNow.addingTimeInterval(config.staleInterval))
+        // Well past the keep-alive, so a healthy session never goes stale. Apple's
+        // update budget is for push notifications, not updates sent by the app.
+        let interval = driver.isForegroundActive ? config.staleInterval : config.backgroundStaleInterval
+        return ActivityContent(state: state, staleDate: currentNow.addingTimeInterval(interval))
     }
 
     private func enqueue(_ operation: @escaping () async -> Void) {

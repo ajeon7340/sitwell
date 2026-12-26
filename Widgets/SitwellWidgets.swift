@@ -17,16 +17,26 @@ private let inkCard = Color(red: 0x4A / 255, green: 0x38 / 255, blue: 0x2E / 255
 private let slouchCard = Color(red: 0x5B / 255, green: 0x35 / 255, blue: 0x29 / 255)
 
 private extension ActivityViewContext where Attributes == PostureActivityAttributes {
+    var isNotMeasuring: Bool {
+        state.accent(isStale: isStale) == .paused
+    }
+
     var isActivelyTracking: Bool {
-        !isStale && state.posture != .paused && state.posture != .backgroundOff
+        !isStale && !isNotMeasuring
+    }
+
+    /// A posture that stopped being refreshed. It may still be measured, so don't call
+    /// it paused: say that the card can't show it.
+    var isOutdated: Bool {
+        state.accent(isStale: isStale) == .outdated
     }
 
     var isSlouching: Bool {
-        !isStale && state.posture == .slouching
+        state.accent(isStale: isStale) == .orange
     }
 
     var postureLabel: String {
-        if isStale { return "Paused · Open Sitwell" }
+        if isOutdated { return "Posture not shown" }
         switch state.posture {
         case .calibrating: return "Calibrating"
         case .upright: return "Sitting tall"
@@ -38,7 +48,7 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
     }
 
     var lockScreenSubtitle: String {
-        if isStale { return "Open Sitwell to resume tracking" }
+        if isOutdated { return "Open Sitwell to check posture" }
         switch state.posture {
         case .calibrating: return "Hold upright for a moment"
         case .upright: return "Great posture · keep it up"
@@ -50,12 +60,12 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
     }
 
     var statusColor: Color {
-        if isStale { return pausedOnDark.opacity(0.85) }
-        switch state.posture {
-        case .calibrating, .needsSetup: return calibratingOnDark
-        case .upright: return goodOnDark
-        case .slouching: return slouchOnDark
-        case .paused, .backgroundOff: return pausedOnDark
+        switch state.accent(isStale: isStale) {
+        case .neutral: return calibratingOnDark
+        case .green: return goodOnDark
+        case .orange: return slouchOnDark
+        case .paused: return pausedOnDark
+        case .outdated: return pausedOnDark.opacity(0.85)
         }
     }
 
@@ -64,7 +74,7 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
     }
 
     var statusSymbol: String {
-        if isStale { return "moon.zzz.fill" }
+        if isOutdated { return "eye.slash.fill" }
         switch state.posture {
         case .calibrating, .needsSetup: return "scope"
         case .upright: return "checkmark.circle.fill"
@@ -114,15 +124,13 @@ private struct CompanionPoseIcon: View {
 
     var body: some View {
         ZStack {
-            if emphasized {
-                Circle()
-                    .fill(accent.opacity(0.22))
-                    .overlay(Circle().stroke(accent.opacity(0.65), lineWidth: 1.25))
-            }
+            Circle()
+                .fill(accent.opacity(emphasized ? 0.22 : 0.14))
+                .overlay(Circle().stroke(accent.opacity(0.65), lineWidth: 1.25))
             Image(imageName)
                 .resizable()
                 .scaledToFit()
-                .padding(emphasized ? size * 0.08 : 0)
+                .padding(size * 0.08)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
@@ -154,7 +162,7 @@ struct PostureSessionActivityWidget: Widget {
                                 .foregroundStyle(context.statusColor)
                             Text(context.postureLabel)
                                 .font(.system(size: 15, weight: .heavy, design: .rounded))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(context.statusColor)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                         }
@@ -186,7 +194,7 @@ struct PostureSessionActivityWidget: Widget {
                     HStack(spacing: 8) {
                         Label(context.uprightSummary, systemImage: "figure.stand")
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(goodOnDark)
+                            .foregroundStyle(context.statusColor)
                             .lineLimit(1)
                         Spacer(minLength: 6)
                         if context.isSlouching {
@@ -254,7 +262,7 @@ private struct LockScreenPostureView: View {
                         .foregroundStyle(context.statusColor)
                     Text(context.postureLabel)
                         .font(.system(.headline, design: .rounded, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(context.statusColor)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
@@ -271,7 +279,7 @@ private struct LockScreenPostureView: View {
                 if context.isActivelyTracking {
                     SessionTimer(start: context.attributes.sessionStart,
                                  font: .system(.headline, design: .rounded, weight: .bold).monospacedDigit())
-                } else {
+                } else if context.isNotMeasuring {
                     Text("Paused")
                         .font(.system(.subheadline, design: .rounded, weight: .bold))
                         .foregroundStyle(context.statusColor)
@@ -282,7 +290,7 @@ private struct LockScreenPostureView: View {
                 if context.isActivelyTracking {
                     Text(context.uprightSummary)
                         .font(.system(.caption2, design: .rounded, weight: .semibold))
-                        .foregroundStyle(goodOnDark)
+                        .foregroundStyle(context.statusColor)
                         .lineLimit(1)
                         .fixedSize()
                 }

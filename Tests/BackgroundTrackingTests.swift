@@ -1,3 +1,4 @@
+import AVFoundation
 import ActivityKit
 import XCTest
 @testable import Sitwell
@@ -9,9 +10,11 @@ private final class Handle: PostureActivityHandle {
     /// The next n updates are accepted but never applied.
     var drops = 0
     private(set) var sent: [PostureActivityAttributes.ContentState.Posture] = []
+    private(set) var staleDate: Date?
 
     func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>) async {
         sent.append(content.state.posture)
+        staleDate = content.staleDate
         if drops > 0 { drops -= 1 } else { displayedState = content.state }
     }
 
@@ -227,5 +230,209 @@ final class BackgroundTrackingTests: XCTestCase {
         XCTAssertFalse(AppStore.shouldShowBackgroundHint(lastShown: now.addingTimeInterval(-3_600), timesShown: 1, now: now))
         XCTAssertTrue(AppStore.shouldShowBackgroundHint(lastShown: now.addingTimeInterval(-4 * 86_400), timesShown: 2, now: now))
         XCTAssertFalse(AppStore.shouldShowBackgroundHint(lastShown: nil, timesShown: 3, now: now))
+    }
+}
+
+/// What is shown as paused is never counted, and what is counted is never shown as paused.
+@MainActor
+final class LeavingTheAppTests: XCTestCase {
+    private var sampleClock: TimeInterval = 0
+
+    private func makeStore(focusSound: Bool) -> AppStore {
+        let store = AppStore()
+        store.hasOnboarded = false   // onAppActive stops before starting real sensing
+        var settings = store.settings
+        settings.focusSoundEnabled = focusSound
+        settings.alertBanner = false
+        settings.sessionNotices = false
+        store.updateSettings(settings)
+        store.handleAvailability(true)
+        store.isTrackingSession = true
+        feed(store, seconds: 4)
+        XCTAssertEqual(store.status, .good)
+        return store
+    }
+
+    private func feed(_ store: AppStore, tilt: Double = 0, seconds: Double) {
+        for _ in 0..<Int(seconds * 10) {
+            sampleClock += 0.1
+            store.handleSample(MotionSample(pitchDegrees: tilt, rollDegrees: 0,
+                                            absoluteTiltDegrees: tilt, timestamp: sampleClock))
+        }
+    }
+
+    /// Runs the heartbeat with samples arriving and returns the upright seconds it added.
+    private func counted(_ store: AppStore, seconds: Int) -> Double {
+        let before = store.todayGoodSeconds
+        for _ in 0..<seconds {
+            feed(store, seconds: 1)
+            store.tickGame(dt: 1)
+        }
+        return store.todayGoodSeconds - before
+    }
+
+    private func leave(_ store: AppStore) {
+        store.onAppInactive()
+        store.onAppBackground()
+    }
+
+    private func finish(_ store: AppStore) {
+        store.onAppActive()
+        store.isTrackingSession = false
+        var settings = store.settings
+        settings.focusSoundEnabled = false
+        store.updateSettings(settings)
+    }
+
+    func testWithoutFocusSoundNothingIsCountedAfterLeaving() {
+        let store = makeStore(focusSound: false)
+        XCTAssertEqual(counted(store, seconds: 3), 3)
+        leave(store)
+        XCTAssertNotNil(store.awaySince)
+        XCTAssertEqual(store.localStatus, .away)
+        XCTAssertEqual(counted(store, seconds: 60), 0)
+        XCTAssertTrue(store.isTrackingSession, "the session stays open")
+        store.onAppActive()
+        XCTAssertNil(store.awaySince)
+        XCTAssertEqual(counted(store, seconds: 3), 3)
+        finish(store)
+    }
+
+    func testAShortTripToTheAppSwitcherPausesNothing() {
+        let store = makeStore(focusSound: false)
+        store.onAppInactive()
+        XCTAssertNil(store.awaySince)
+        XCTAssertEqual(counted(store, seconds: 3), 3)
+        store.onAppActive()
+        XCTAssertFalse(store.awaitingFreshSample)
+        finish(store)
+    }
+
+    func testWithFocusSoundLeavingKeepsCountingAndNeverPauses() throws {
+        let store = makeStore(focusSound: true)
+        try XCTSkipUnless(store.focusSound.isPlaying, "no audio on this machine")
+        leave(store)
+        XCTAssertNil(store.awaySince)
+        XCTAssertEqual(store.localStatus, .good)
+        XCTAssertEqual(counted(store, seconds: 10), 10)
+        finish(store)
+    }
+
+    func testBackgroundPostureColorsAndStaleState() throws {
+        let store = makeStore(focusSound: true)
+        defer { finish(store) }
+        try XCTSkipUnless(store.focusSound.isPlaying, "no audio on this machine")
+        leave(store)
+        for tilt in [0.0, 35, 0, 35, 0] {
+            feed(store, tilt: tilt, seconds: 5)
+            let data = try JSONEncoder().encode(store.liveActivityState)
+            let state = try JSONDecoder().decode(PostureActivityAttributes.ContentState.self, from: data)
+            XCTAssertEqual(state.accent(isStale: false), tilt == 0 ? .green : .orange)
+            XCTAssertEqual(state.accent(isStale: true), .outdated)
+        }
+    }
+
+    func testInterruptionWhileAwayResumesOnlyOnFreshMotion() async throws {
+        let store = makeStore(focusSound: true)
+        defer { finish(store) }
+        try XCTSkipUnless(store.focusSound.isPlaying, "no audio on this machine")
+        leave(store)
+        func interrupt(_ type: AVAudioSession.InterruptionType) async throws {
+            NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil,
+                userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue,
+                           AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue])
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try await interrupt(.began)
+        store.handleAvailability(false)
+        XCTAssertEqual(store.liveActivityState.accent(isStale: true), .paused)
+        XCTAssertEqual(counted(store, seconds: 12), 0)
+        try await interrupt(.ended)
+        XCTAssertTrue(store.isTrackingSession)
+        XCTAssertTrue(store.awaitingFreshSample)
+        XCTAssertEqual(counted(store, seconds: 2), 2)
+        XCTAssertEqual(store.liveActivityState.accent(isStale: false), .green)
+    }
+
+    func testTransientLossKeepsOneTraceAndSustainedLossFinishesIt() throws {
+        let store = makeStore(focusSound: false)
+        var now = Date()
+        store.clock = { now }
+        let key = DayKey.key(for: now)
+        let id = try XCTUnwrap(store.dailyLog[key]?.headMotionSessions.last?.id)
+        XCTAssertEqual(counted(store, seconds: 61), 61)
+        now.addTimeInterval(61)
+        store.handleAvailability(false)
+        now.addTimeInterval(8)
+        store.tickGame(dt: 1)
+        XCTAssertTrue(store.isTrackingSession)
+        XCTAssertEqual(store.liveActivityState.goodMinutes, 1)
+        XCTAssertEqual(store.liveActivityState.posture, .paused)
+        store.handleAvailability(true)
+        XCTAssertEqual(counted(store, seconds: 2), 2)
+        XCTAssertEqual(store.dailyLog[key]?.headMotionSessions.last?.id, id)
+        store.handleAvailability(false)
+        now.addTimeInterval(11)
+        store.tickGame(dt: 1)
+        XCTAssertFalse(store.isTrackingSession)
+        let trace = try XCTUnwrap(store.dailyLog[key]?.headMotionSessions.last)
+        XCTAssertEqual(trace.id, id)
+        XCTAssertTrue(trace.qualifiesForSavedSession)
+        store.handleAvailability(true)
+        XCTAssertEqual(store.liveActivityState.goodMinutes, 0)
+        finish(store)
+    }
+
+    func testManualOffSuppressesReturnHintAcrossSettingsRoundTrip() throws {
+        let store = makeStore(focusSound: true)
+        let defaults = UserDefaults.standard
+        let keys = ["sitwell.backgroundHint.count", "sitwell.backgroundHint.last"]
+        let saved = keys.map { defaults.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) }
+            finish(store)
+        }
+        keys.forEach { defaults.removeObject(forKey: $0) }
+        var now = Date()
+        store.clock = { now }
+        store.showBackgroundHint = true
+        var settings = store.settings
+        settings.focusSoundEnabled = false
+        store.updateSettings(settings)
+        let data = try JSONEncoder().encode(store.settings)
+        XCTAssertTrue(try JSONDecoder().decode(PostureSettings.self, from: data).focusSoundManuallyDisabled)
+        leave(store)
+        now.addTimeInterval(30)
+        store.onAppActive()
+        XCTAssertFalse(store.showBackgroundHint)
+        // A default-off installation has never opted out.
+        let firstRun = makeStore(focusSound: false)
+        firstRun.updateSettings(PostureSettings())
+        firstRun.clock = { now }
+        leave(firstRun)
+        now.addTimeInterval(30)
+        firstRun.onAppActive()
+        XCTAssertTrue(firstRun.showBackgroundHint)
+        finish(firstRun)
+    }
+
+    // MARK: The card in the background
+
+    func testInTheBackgroundTheCardExpiresSoonAndIsRefreshedInTime() async {
+        var now = Date(timeIntervalSince1970: 0)
+        let driver = Driver()
+        let live = PostureLiveActivity(driver: driver, now: { now })
+        live.start(species: .turtle, initialPosture: .upright)
+        driver.isForegroundActive = false
+        let state = PostureActivityAttributes.ContentState(posture: .upright, goodMinutes: 0)
+        live.refresh(state)
+        await live.flushPendingOperations()
+        XCTAssertEqual(driver.handle.staleDate, now.addingTimeInterval(90), "sent even though unchanged")
+        for second in 1...120 {
+            now = Date(timeIntervalSince1970: Double(second))
+            live.update(state)
+            await live.flushPendingOperations()
+            XCTAssertGreaterThan(driver.handle.staleDate ?? .distantPast, now.addingTimeInterval(30))
+        }
     }
 }

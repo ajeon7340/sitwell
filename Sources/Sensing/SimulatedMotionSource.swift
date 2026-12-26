@@ -49,6 +49,11 @@ final class SimulatedMotionSource: MotionSource {
         ProcessInfo.processInfo.environment["SC_SIM_CYCLE"].flatMap(TimeInterval.init)
     #endif
 
+    #if DEBUG
+    private let dropAfter: TimeInterval? =
+        ProcessInfo.processInfo.environment["SC_SIM_DROP_AFTER"].flatMap(TimeInterval.init)
+    #endif
+
     func start() {
         timer?.cancel()   // never stack two timers if start() is called twice
         #if DEBUG
@@ -64,6 +69,14 @@ final class SimulatedMotionSource: MotionSource {
         t.setEventHandler { [weak self] in
             guard let self else { return }
             self.clock += 0.1
+            #if DEBUG
+            // `SC_SIM_DROP_AFTER=n`: the AirPods go away n seconds in.
+            if let drop = self.dropAfter, self.clock >= drop {
+                self.availabilitySubject.send(false)
+                self.timer?.cancel()
+                return
+            }
+            #endif
             var cycling = false
             #if DEBUG
             if let cycle = self.cycleSeconds, cycle > 0 {

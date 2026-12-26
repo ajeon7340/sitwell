@@ -221,6 +221,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
 
     /// Fired when AirPods disconnect during an active session — a gentle wrap-up summary.
     func fireSessionEnded(goodMinutes: Int) {
+        TrackingLog.note("notification session-ended goodMinutes=\(goodMinutes)")
         let content = UNMutableNotificationContent()
         content.title = "Posture session ended"
         content.body = Self.sessionEndedBody(goodMinutes: goodMinutes)

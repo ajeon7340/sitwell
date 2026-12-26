@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// A short on-device trail of tracking events, for working out what happened off screen on
 /// a real phone. Debug and sandbox (TestFlight, App Review) builds only. Holds times, states and whole-degree
@@ -12,7 +13,7 @@ enum TrackingLog {
         #endif
     }()
 
-    private static let maxLines = 500
+    private static let maxLines = 1_000
     private static let queue = DispatchQueue(label: "sitwell.tracking-log", qos: .utility)
     private static let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("tracking-log.txt")
@@ -22,7 +23,7 @@ enum TrackingLog {
         let date = Date()
         queue.async {
             var lines = read().split(separator: "\n").suffix(maxLines - 1).map(String.init)
-            lines.append("\(date.formatted(.iso8601)) \(event)")
+            lines.append("\(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))) \(event)")
             try? lines.joined(separator: "\n").write(
                 to: url, atomically: true, encoding: .utf8)
         }
@@ -32,5 +33,16 @@ enum TrackingLog {
 
     private static func read() -> String {
         (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    }
+}
+
+extension UIApplication.State {
+    var logName: String {
+        switch self {
+        case .active: return "active"
+        case .inactive: return "inactive"
+        case .background: return "background"
+        @unknown default: return "unknown"
+        }
     }
 }

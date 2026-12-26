@@ -59,6 +59,48 @@ final class AppStore: ObservableObject {
     /// Today's one-off explanation after tracking stopped for lack of Focus Sound.
     @Published var showBackgroundHint = false
     private var leftWithoutBackgroundTracking: Date?
+    /// Set while a session is open but nothing is measured: the app is off screen and no
+    /// Focus Sound is playing. What is shown as paused is never counted.
+    private(set) var awaySince: Date?
+    // Route changes and Core Motion timeouts can precede a new sample by several seconds.
+    private var missingSince: Date?
+    /// Replaced in tests.
+    var clock: () -> Date = Date.init
+
+    /// The one rule for the display and the counting alike.
+    private var canMeasure: Bool { !inBackground || isBackgroundTrackingActive }
+
+    private func syncMeasuring() {
+        if isTrackingSession && !canMeasure {
+            guard awaySince == nil else { return }
+            missingSince = nil
+            awaySince = clock()
+            TrackingLog.note("measuring paused \(soundState)")
+            awaitingFreshSample = false
+            finishAnalyticsRun()
+            engine.pauseTracking()
+            clearSlouchCoachingState()
+            slouchRunSeconds = 0
+            goodStreakSeconds = 0
+            social.profileChanged()
+        } else if let since = awaySince {
+            awaySince = nil
+            TrackingLog.note("measuring resumed after \(Int(clock().timeIntervalSince(since)))s \(soundState)")
+            guard isTrackingSession else { return }
+            awaitingFreshSample = true
+            // Give the sensor the usual few seconds before reading silence as "removed".
+            lastMotionSampleUptime = ProcessInfo.processInfo.systemUptime
+            engine.pauseTracking()
+            social.profileChanged()
+        }
+    }
+
+    /// Get Focus Sound going before deciding that leaving means pausing. Never takes the
+    /// audio back from a call or another app that interrupted it.
+    private func startWantedSound() {
+        guard isTrackingSession, settings.focusSoundEnabled, !focusSound.isInterrupted else { return }
+        focusSound.resumeIfNeeded()
+    }
 
     /// How long without a sample before the feed counts as gone.
     static func silenceLimit(inBackground: Bool) -> TimeInterval { inBackground ? 10 : 3 }
@@ -154,14 +196,14 @@ final class AppStore: ObservableObject {
     @Published var isTrackingSession = false {
         didSet {
             guard isTrackingSession != oldValue else { return }
+            TrackingLog.note("session \(isTrackingSession ? "start" : "end") disconnect=\(endingSessionFromDisconnect)")
             syncFocusSound()
             postureStateChanged()
             if isTrackingSession {
                 beginWakeTransitionIfNeeded()
-                let resumedFromGrace = postureLiveActivity.isInDisconnectGrace
-                if !resumedFromGrace {
-                    sessionGoodSeconds = 0   // fresh tally for this session's summary
-                }
+                // A brief loss now keeps the session open. Reusing a card after a
+                // confirmed end must not carry the previous summary into a new trace.
+                sessionGoodSeconds = 0
                 postureLiveActivity.start(
                     species: look.species,
                     initialPosture: currentLiveActivityPosture,
@@ -169,7 +211,10 @@ final class AppStore: ObservableObject {
                 )
                 beginHeadMotionSession()
                 askForNotificationsIfNeeded()
+                syncMeasuring()
             } else {
+                missingSince = nil
+                awaitingFreshSample = false
                 if endingSessionFromDisconnect {
                     postureLiveActivity.beginDisconnectGrace(
                         goodMinutes: Int(sessionGoodSeconds / 60),
@@ -188,7 +233,9 @@ final class AppStore: ObservableObject {
                 resumeSensingIfPaused()   // never leave the source duty-paused while idle
                 finishAnalyticsRun()
                 finishHeadMotionSession()
+                save()
                 clearSlouchCoachingState()
+                syncMeasuring()
             }
         }
     }
@@ -276,9 +323,13 @@ final class AppStore: ObservableObject {
                 self?.objectWillChange.send()
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
+                    self.logSoundState()
                     self.updateIdleTimer()
-                    // Sound that stops off screen means measuring is about to stop too.
-                    if self.inBackground { self.updatePostureLiveActivity() }
+                    // Sound that stops off screen means measuring stops too, and back.
+                    if self.inBackground {
+                        self.syncMeasuring()
+                        self.updatePostureLiveActivity()
+                    }
                 }
             }
             .store(in: &premiumCancellables)
@@ -339,7 +390,7 @@ final class AppStore: ObservableObject {
 
     /// What you're doing right now, for your own screens.
     var localStatus: LiveStatus {
-        guard isTrackingSession else { return .away }
+        guard isTrackingSession, awaySince == nil, !awaitingFreshSample else { return .away }
         switch status {
         case .good: return .good
         case .slouching: return .slouching
@@ -378,6 +429,8 @@ final class AppStore: ObservableObject {
     private var currentLiveActivityPosture: PostureActivityAttributes.ContentState.Posture {
         // Never leave a posture colour on screen when nothing is going to update it.
         if inBackground && !isBackgroundTrackingActive { return .backgroundOff }
+        if missingSince != nil { return .paused }
+        if awaitingFreshSample { return .calibrating }
         if status == .calibrating && engine.needsForegroundSetup { return .needsSetup }
         return switch status {
         case .good: .upright
@@ -386,13 +439,21 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private func updatePostureLiveActivity(ensureRunning: Bool = false) {
-        guard isTrackingSession, !awaitingFreshSample else { return }
-        let state = PostureActivityAttributes.ContentState(
+    var liveActivityState: PostureActivityAttributes.ContentState {
+        PostureActivityAttributes.ContentState(
             posture: currentLiveActivityPosture,
             goodMinutes: Int(sessionGoodSeconds / 60),
             species: look.species.rawValue
         )
+    }
+
+    private func refreshPostureLiveActivity() {
+        postureLiveActivity.refresh(liveActivityState)
+    }
+
+    private func updatePostureLiveActivity(ensureRunning: Bool = false) {
+        guard isTrackingSession, !awaitingFreshSample else { return }
+        let state = liveActivityState
         if ensureRunning { postureLiveActivity.ensureRunning(with: state) }
         postureLiveActivity.update(state)
     }
@@ -446,6 +507,36 @@ final class AppStore: ObservableObject {
     private var slouchRunSeconds: TimeInterval = 0
     private var profileRefreshCounter = 0
 
+    // MARK: Diagnostics
+
+    private var loggedSoundState = ""
+    private var samplesSinceReport = 0
+    private var ticksSinceReport = 0
+
+    private var soundState: String {
+        "sound=\(settings.focusSoundEnabled ? "on" : "off") playing=\(focusSound.isPlaying) "
+            + "interrupted=\(focusSound.isInterrupted)"
+    }
+
+    private func logSoundState() {
+        let state = soundState + (focusSound.lastError.map { " error=\($0)" } ?? "")
+        guard state != loggedSoundState else { return }
+        loggedSoundState = state
+        TrackingLog.note("audio \(state)")
+    }
+
+    /// Off screen, a line every ten seconds: are samples arriving, is time being counted.
+    private func reportBackgroundProgress() {
+        guard inBackground, isTrackingSession else { ticksSinceReport = 0; samplesSinceReport = 0; return }
+        ticksSinceReport += 1
+        guard ticksSinceReport >= 10 else { return }
+        let today = dailyLog[DayKey.key(for: Date())]
+        TrackingLog.note("progress samples=\(samplesSinceReport) status=\(status) "
+            + "sessionGood=\(Int(sessionGoodSeconds)) today=\(Int(today?.good ?? 0))/\(Int(today?.bad ?? 0)) \(soundState)")
+        ticksSinceReport = 0
+        samplesSinceReport = 0
+    }
+
     // MARK: Lifecycle
 
     private var isRunning = false
@@ -461,9 +552,14 @@ final class AppStore: ObservableObject {
             let silentFor = ProcessInfo.processInfo.systemUptime - lastMotionSampleUptime
             // `systemUptime` stands still while the phone sleeps, so also trust the
             // fact that nothing could have been measured.
-            awaitingFreshSample = isTrackingSession && (silentFor > 3 || leftWithoutBackgroundTracking != nil)
-            offerBackgroundHint()
+            awaitingFreshSample = isTrackingSession && (awaitingFreshSample || silentFor > 3 || leftWithoutBackgroundTracking != nil)
+            if awaitingFreshSample {
+                lastMotionSampleUptime = ProcessInfo.processInfo.systemUptime
+                if missingSince != nil { missingSince = clock() }
+            }
+            offerBackgroundHint(now: clock())
         }
+        syncMeasuring()
         updateIdleTimer()
         NotificationManager.shared.cancelBackgroundLimitNotice()
         // The onboarding cards handle permission requests before tracking begins.
@@ -506,7 +602,7 @@ final class AppStore: ObservableObject {
             isTrackingSession = true
         }
         if isTrackingSession && settings.focusSoundEnabled {
-            focusSound.resumeIfNeeded()
+            startWantedSound()
             updateIdleTimer()
         }
         postureLiveActivity.tickDisconnectGrace()
@@ -522,14 +618,16 @@ final class AppStore: ObservableObject {
     func onAppInactive() {
         // Restart a duty-paused sensor while the app can still start things.
         leavingForeground = true
+        TrackingLog.note("inactive")
         resumeSensingIfPaused()
+        startWantedSound()
     }
 
     private func offerBackgroundHint(now: Date = Date()) {
         guard let left = leftWithoutBackgroundTracking else { return }
         leftWithoutBackgroundTracking = nil
         // A glance at a notification isn't worth a card.
-        guard !settings.focusSoundEnabled, now.timeIntervalSince(left) >= 20 else { return }
+        guard !settings.focusSoundEnabled, !settings.focusSoundManuallyDisabled, now.timeIntervalSince(left) >= 20 else { return }
         let defaults = UserDefaults.standard
         let times = defaults.integer(forKey: "sitwell.backgroundHint.count")
         guard Self.shouldShowBackgroundHint(
@@ -549,15 +647,16 @@ final class AppStore: ObservableObject {
         resumeSensingIfPaused()
         engine.isInBackground = true
         activeSource.setBackground(true)
-        awaitingFreshSample = false
-        TrackingLog.note("background tracking=\(isTrackingSession) sound=\(isBackgroundTrackingActive)")
+        startWantedSound()
+        TrackingLog.note("background tracking=\(isTrackingSession) \(soundState)")
         guard isTrackingSession else {
             save()
             return
         }
-        leftWithoutBackgroundTracking = isBackgroundTrackingActive ? nil : Date()
+        leftWithoutBackgroundTracking = isBackgroundTrackingActive ? nil : clock()
+        syncMeasuring()
         // Now, not on the next tick: iOS may suspend the app before there is one.
-        updatePostureLiveActivity()
+        refreshPostureLiveActivity()
         // There is no subscription-based background time cap. The OS may still suspend
         // us, so totals only include samples that were actually processed.
         NotificationManager.shared.cancelBackgroundLimitNotice()
@@ -618,11 +717,33 @@ final class AppStore: ObservableObject {
 
     // MARK: Session / wear handling
 
-    private func handleAvailability(_ available: Bool) {
+    func handleAvailability(_ available: Bool) {
         let wasAvailable = motionAvailable
         if available != wasAvailable { TrackingLog.note("motion available=\(available)") }
-        if !available { awaitingFreshSample = false }
+        if inBackground { syncMeasuring() }
+        if isTrackingSession, awaySince == nil {
+            if !available {
+                if missingSince == nil {
+                    missingSince = clock()
+                    awaitingFreshSample = true
+                    engine.pauseTracking()
+                    finishAnalyticsRun()
+                    refreshPostureLiveActivity()
+                }
+                return
+            }
+            if missingSince != nil {
+                motionAvailable = true
+                return // only a real sample resumes counting
+            }
+        }
         motionAvailable = available
+
+        // Paused off screen: nothing to end or announce. The return sorts it out.
+        if awaySince != nil {
+            if !available { unavailableSince = clock() }
+            return
+        }
 
         if available && !wasAvailable {
             // Tracking is ALWAYS on while the app is running — begin the moment a motion
@@ -652,7 +773,7 @@ final class AppStore: ObservableObject {
             unavailableSince = nil
             // Time-guarded so quick reconnect flaps (case open/close, brief BT drops)
             // don't spam session notices.
-            if settings.sessionNotices {
+            if settings.sessionNotices && (!inBackground || settings.focusSoundEnabled) {
                 let now = Date()
                 if lastSessionStartNotice.map({ now.timeIntervalSince($0) > 120 }) ?? true {
                     lastSessionStartNotice = now
@@ -660,20 +781,22 @@ final class AppStore: ObservableObject {
                 }
             }
         } else if !available {
-            // A missing motion stream ends the session immediately. The user should never
-            // see an active posture session after the AirPods have been taken away or
-            // routed to another device.
-            status = .unavailable
-            unavailableSince = Date()   // for the quick-re-wear baseline decision above
-            _ = engine.handleUnavailable()
-            let wasTracking = isTrackingSession
-            endingSessionFromDisconnect = true
-            isTrackingSession = false
-            endingSessionFromDisconnect = false
-            NotificationManager.shared.cancelBackgroundLimitNotice()
-            if wasTracking && settings.sessionNotices {
-                NotificationManager.shared.fireSessionEnded(goodMinutes: Int(sessionGoodSeconds / 60))
-            }
+            finishDisconnect()
+        }
+    }
+
+    private func finishDisconnect() {
+        motionAvailable = false
+        status = .unavailable
+        unavailableSince = Date()   // for the quick-re-wear baseline decision above
+        _ = engine.handleUnavailable()
+        let wasTracking = isTrackingSession
+        endingSessionFromDisconnect = true
+        isTrackingSession = false
+        endingSessionFromDisconnect = false
+        NotificationManager.shared.cancelBackgroundLimitNotice()
+        if wasTracking && settings.sessionNotices {
+            NotificationManager.shared.fireSessionEnded(goodMinutes: Int(sessionGoodSeconds / 60))
         }
     }
 
@@ -741,7 +864,15 @@ final class AppStore: ObservableObject {
             engine.pauseTracking()
         }
         lastMotionSampleUptime = nowUptime
-        if awaitingFreshSample { awaitingFreshSample = false }
+        samplesSinceReport += 1
+        // Shown as paused, so not measured.
+        guard awaySince == nil else { return }
+        let resuming = awaitingFreshSample
+        if resuming {
+            missingSince = nil
+            motionAvailable = true
+            awaitingFreshSample = false
+        }
         // Samples arrive at 25–60 Hz, and EVERY @Published assignment fires
         // objectWillChange — re-rendering every view observing this store, whether or not
         // the value changed. Publishing raw doubles per sample redrew the whole app up to
@@ -779,6 +910,7 @@ final class AppStore: ObservableObject {
             TrackingLog.note("status \(tick.status) deviation=\(Int(tick.forwardDeviation))")
             status = tick.status
         }
+        if resuming { updatePostureLiveActivity(ensureRunning: true) }
         if slouchSide != tick.side { slouchSide = tick.side }
         publishRounded(tick.forwardDeviation, into: \.forwardDeviation)
         // The engine reports the dominant angle for nudges. Only forward tilt
@@ -849,7 +981,7 @@ final class AppStore: ObservableObject {
 
     private func syncFocusSound() {
         if isTrackingSession && settings.focusSoundEnabled {
-            if focusSound.isPlaying {
+            if focusSound.isPlaying || focusSound.isInterrupted {
                 focusSound.update(kind: settings.focusSoundKind,
                                   volume: settings.focusSoundVolume,
                                   mixWithOthers: settings.focusSoundMixWithOthers)
@@ -894,7 +1026,7 @@ final class AppStore: ObservableObject {
         guard activeHeadMotionSession == nil else { return }
         let cleaned = Self.closingAbandonedSessions(dailyLog)
         if cleaned.changed { dailyLog = cleaned.log }
-        let startedAt = Date()
+        let startedAt = clock()
         let id = UUID()
         let dayKey = DayKey.key(for: startedAt)
         var record = dailyLog[dayKey] ?? DayRecord()
@@ -916,7 +1048,7 @@ final class AppStore: ObservableObject {
               tick.status != .unavailable,
               var record = dailyLog[active.dayKey],
               let index = record.headMotionSessions.firstIndex(where: { $0.id == active.id }) else { return }
-        let elapsed = max(0, Date().timeIntervalSince(active.startedAt))
+        let elapsed = max(0, clock().timeIntervalSince(active.startedAt))
         // Headphones deliver 25–60 samples a second. A chart stores one point every two
         // seconds, so publishing the day record for the discarded samples would still
         // invalidate every dashboard view at sensor rate and cause visible battery/scroll
@@ -934,7 +1066,7 @@ final class AppStore: ObservableObject {
             activeHeadMotionSession = nil
             return
         }
-        record.headMotionSessions[index].finish()
+        record.headMotionSessions[index].finish(at: clock())
         if !record.headMotionSessions[index].qualifiesForSavedSession {
             // A route callback can open and close before Core Motion has sent any reading,
             // and a short posture check has no useful trend. Neither becomes a session.
@@ -999,7 +1131,7 @@ final class AppStore: ObservableObject {
     /// no background mode), not that the AirPods went silent.
     private var lastHeartbeatUptime: TimeInterval = 0
 
-    private func tickGame(dt: TimeInterval) {
+    func tickGame(dt: TimeInterval) {
         let nowUptime = ProcessInfo.processInfo.systemUptime
         let resumedFromSuspension = lastHeartbeatUptime > 0 && nowUptime - lastHeartbeatUptime > 3.0
         lastHeartbeatUptime = nowUptime
@@ -1007,22 +1139,32 @@ final class AppStore: ObservableObject {
             // The app just woke up. Give Core Motion the same few seconds to deliver again
             // instead of reading the suspended time as "AirPods removed" — that used to end
             // the session (with a "Posture session ended" banner) and restart it every time
-            // the person came back to the app. A real removal is still caught 3 s later.
+            // the person came back to the app. A real removal still goes through the grace window.
             lastMotionSampleUptime = nowUptime
             // Nothing was measured while suspended, so a slouch can't have been "held".
             engine.pauseTracking()
         }
+        if inBackground { syncMeasuring() }
+        if let missingSince {
+            if resumedFromSuspension {
+                self.missingSince = clock()
+            } else if clock().timeIntervalSince(missingSince) >= 10 {
+                finishDisconnect()
+            }
+            return
+        }
         // A second, coordinator-level watchdog protects against a missed Core Motion
         // disconnect callback. It is disabled only during our intentional foreground
         // duty-cycle pause and for the debug simulator.
-        if isTrackingSession, !usingSimulatedSource, !sensingPaused,
+        if isTrackingSession, awaySince == nil, !usingSimulatedSource, !sensingPaused,
            lastMotionSampleUptime > 0,
            ProcessInfo.processInfo.systemUptime - lastMotionSampleUptime > Self.silenceLimit(inBackground: inBackground) {
             handleAvailability(false)
-            save()
             return
         }
-        if isTrackingSession {
+        if awaySince != nil {
+            updatePostureLiveActivity()   // resends "paused" if it didn't take
+        } else if isTrackingSession {
             switch awaitingFreshSample ? .unavailable : status {
             case .good:
                 updateAnalytics(.good, dt: dt)
@@ -1047,6 +1189,7 @@ final class AppStore: ObservableObject {
         }
 
         updateDutyCycle(dt: dt)
+        reportBackgroundProgress()
 
         if isTrackingSession {
             untrackedSeconds = 0
@@ -1110,7 +1253,7 @@ final class AppStore: ObservableObject {
             return
         }
 
-        guard status == .good, !inBackground, !leavingForeground else {
+        guard !awaitingFreshSample, status == .good, !inBackground, !leavingForeground else {
             goodStreakSeconds = 0
             return
         }
@@ -1280,6 +1423,11 @@ final class AppStore: ObservableObject {
         if normalized.dailyUprightGoalMinutes != settings.dailyUprightGoalMinutes, var today = dailyLog[todayKey] {
             today.uprightGoalMinutes = normalized.dailyUprightGoalMinutes
             dailyLog[todayKey] = today
+        }
+        if normalized.focusSoundEnabled != settings.focusSoundEnabled {
+            normalized.focusSoundManuallyDisabled = !normalized.focusSoundEnabled
+            showBackgroundHint = false
+            leftWithoutBackgroundTracking = nil
         }
         settings = normalized
         engine.update(settings: normalized)

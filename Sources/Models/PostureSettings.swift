@@ -85,6 +85,7 @@ struct PostureSettings: Codable, Equatable {
     /// User-controlled Focus Sound playback during active posture sessions.
     /// Off by default so Sitwell remains foreground-only until the user opts in.
     var focusSoundEnabled: Bool = false
+    var focusSoundManuallyDisabled = false
     var focusSoundKind: FocusSoundKind = .brownNoise
     var focusSoundVolume: Double = PostureSettings.defaultFocusSoundVolume
     /// Allows Focus Sound to play quietly alongside music, podcasts, or calls.
@@ -121,6 +122,7 @@ struct PostureSettings: Codable, Equatable {
         alertBanner = try c.decodeIfPresent(Bool.self, forKey: .alertBanner) ?? d.alertBanner
         notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? d.notificationsEnabled
         sessionNotices = try c.decodeIfPresent(Bool.self, forKey: .sessionNotices) ?? d.sessionNotices
+        focusSoundManuallyDisabled = try c.decodeIfPresent(Bool.self, forKey: .focusSoundManuallyDisabled) ?? false
         focusSoundEnabled = try c.decodeIfPresent(Bool.self, forKey: .focusSoundEnabled) ?? d.focusSoundEnabled
         focusSoundKind = try c.decodeIfPresent(FocusSoundKind.self, forKey: .focusSoundKind) ?? d.focusSoundKind
         let decodedVolume = try c.decodeIfPresent(Double.self, forKey: .focusSoundVolume) ?? d.focusSoundVolume

@@ -15,6 +15,18 @@ struct PostureActivityAttributes: ActivityAttributes {
             case needsSetup
         }
 
+        enum Accent { case green, orange, neutral, paused, outdated }
+
+        func accent(isStale: Bool) -> Accent {
+            if posture == .paused || posture == .backgroundOff { return .paused }
+            if isStale { return .outdated }
+            switch posture {
+            case .upright: return .green
+            case .slouching: return .orange
+            default: return .neutral
+            }
+        }
+
         var posture: Posture
         /// Whole minutes of good posture accrued this session.
         var goodMinutes: Int
