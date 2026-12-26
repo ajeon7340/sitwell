@@ -5,6 +5,11 @@ import XCTest
 @MainActor
 private final class FakeActivityHandle: PostureActivityHandle {
     var lifecycleState: LiveActivityLifecycleState = .active
+    /// Set to stand in for an update the system never applied.
+    var dropsUpdates = false
+    var displayedState: PostureActivityAttributes.ContentState? {
+        dropsUpdates ? PostureActivityAttributes.ContentState(posture: .upright, goodMinutes: 0) : updates.last?.state
+    }
     private(set) var updates: [ActivityContent<PostureActivityAttributes.ContentState>] = []
     private(set) var endCalls: [ActivityUIDismissalPolicy] = []
 

@@ -215,7 +215,18 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
 
     /// Max gap between samples before we call the feed gone. Comfortably above the real frame
     /// interval, low enough that removing the AirPods pauses tracking within ~1–2s.
-    private let sampleTimeout: TimeInterval = 2.0
+    private var sampleTimeout: TimeInterval = HeadphoneMotionSource.foregroundTimeout
+    static let foregroundTimeout: TimeInterval = 2.0
+    /// A real removal in the background is still caught at once by the route change.
+    static let backgroundTimeout: TimeInterval = 8.0
+
+    func setBackground(_ background: Bool) {
+        sampleTimeout = background ? Self.backgroundTimeout : Self.foregroundTimeout
+        // Coming back, don't read a gap that was fine a moment ago as "removed".
+        if !background, availabilitySubject.value {
+            lastSampleAt = ProcessInfo.processInfo.systemUptime
+        }
+    }
 
     /// AirPods moving to a Mac or leaving the ears commonly removes the old iPhone audio
     /// route before Core Motion calls its own delegate. End availability immediately;

@@ -18,7 +18,7 @@ private let slouchCard = Color(red: 0x5B / 255, green: 0x35 / 255, blue: 0x29 / 
 
 private extension ActivityViewContext where Attributes == PostureActivityAttributes {
     var isActivelyTracking: Bool {
-        !isStale && state.posture != .paused
+        !isStale && state.posture != .paused && state.posture != .backgroundOff
     }
 
     var isSlouching: Bool {
@@ -32,6 +32,8 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
         case .upright: return "Sitting tall"
         case .slouching: return "Sit tall"
         case .paused: return "Waiting for AirPods"
+        case .backgroundOff: return "Tracking paused"
+        case .needsSetup: return "Set upright"
         }
     }
 
@@ -41,17 +43,19 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
         case .calibrating: return "Hold upright for a moment"
         case .upright: return "Great posture · keep it up"
         case .slouching: return "Lift your head and lengthen"
-        case .paused: return "Reconnecting AirPods…"
+        case .paused: return "Open Sitwell if it stays"
+        case .backgroundOff: return "Needs Focus Sound · open Sitwell"
+        case .needsSetup: return "Open Sitwell to set posture"
         }
     }
 
     var statusColor: Color {
         if isStale { return pausedOnDark.opacity(0.85) }
         switch state.posture {
-        case .calibrating: return calibratingOnDark
+        case .calibrating, .needsSetup: return calibratingOnDark
         case .upright: return goodOnDark
         case .slouching: return slouchOnDark
-        case .paused: return pausedOnDark
+        case .paused, .backgroundOff: return pausedOnDark
         }
     }
 
@@ -62,10 +66,10 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
     var statusSymbol: String {
         if isStale { return "moon.zzz.fill" }
         switch state.posture {
-        case .calibrating: return "scope"
+        case .calibrating, .needsSetup: return "scope"
         case .upright: return "checkmark.circle.fill"
         case .slouching: return "exclamationmark.triangle.fill"
-        case .paused: return "pause.circle.fill"
+        case .paused, .backgroundOff: return "pause.circle.fill"
         }
     }
 
@@ -74,7 +78,31 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
     }
 
     var uprightSummary: String {
-        "\(state.goodMinutes) min upright"
+        "\(state.goodMinutes)\u{00A0}min upright"
+    }
+}
+
+/// A session timer that always stays on one line. `Text(_:style: .timer)` takes whatever
+/// width it is offered and wraps inside a narrow one, so a hidden template sizes it.
+private struct SessionTimer: View {
+    let start: Date
+    let font: Font
+
+    var body: some View {
+        // Widen the template only once the session can actually reach an hour digit.
+        Text(Date().timeIntervalSince(start) < 3_000 ? "00:00" : "0:00:00")
+            .font(font)
+            .lineLimit(1)
+            .fixedSize()
+            .hidden()
+            .overlay(alignment: .trailing) {
+                Text(start, style: .timer)
+                    .font(font)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle(.white)
+            }
     }
 }
 
@@ -141,10 +169,8 @@ struct PostureSessionActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     if context.isActivelyTracking {
                         VStack(alignment: .trailing, spacing: 1) {
-                            Text(context.attributes.sessionStart, style: .timer)
-                                .font(.system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: 60, alignment: .trailing)
+                            SessionTimer(start: context.attributes.sessionStart,
+                                         font: .system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
                             Text("session")
                                 .font(.system(size: 10, weight: .medium, design: .rounded))
                                 .foregroundStyle(.white.opacity(0.62))
@@ -161,12 +187,13 @@ struct PostureSessionActivityWidget: Widget {
                         Label(context.uprightSummary, systemImage: "figure.stand")
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
                             .foregroundStyle(goodOnDark)
+                            .lineLimit(1)
                         Spacer(minLength: 6)
                         if context.isSlouching {
                             Text("Straighten up")
                                 .font(.system(size: 11, weight: .bold, design: .rounded))
                                 .foregroundStyle(slouchOnDark)
-                        } else if context.state.posture == .paused || context.isStale {
+                        } else if !context.isActivelyTracking {
                             Text("Tap to check")
                                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                                 .foregroundStyle(pausedOnDark)
@@ -229,35 +256,42 @@ private struct LockScreenPostureView: View {
                         .font(.system(.headline, design: .rounded, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .minimumScaleFactor(0.7)
                 }
                 Text(context.lockScreenSubtitle)
                     .font(.system(.caption, design: .rounded, weight: .semibold))
                     .foregroundStyle(context.isSlouching ? slouchOnDark : .white.opacity(0.76))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(0.7)
             }
 
             Spacer(minLength: 6)
 
             VStack(alignment: .trailing, spacing: 3) {
                 if context.isActivelyTracking {
-                    Text(context.attributes.sessionStart, style: .timer)
-                        .font(.system(.headline, design: .rounded, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: 66, alignment: .trailing)
+                    SessionTimer(start: context.attributes.sessionStart,
+                                 font: .system(.headline, design: .rounded, weight: .bold).monospacedDigit())
                 } else {
-                    Text(context.isStale ? "Paused" : "Waiting")
+                    Text("Paused")
                         .font(.system(.subheadline, design: .rounded, weight: .bold))
                         .foregroundStyle(context.statusColor)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
-                Text(context.uprightSummary)
-                    .font(.system(.caption2, design: .rounded, weight: .semibold))
-                    .foregroundStyle(goodOnDark)
+                // Paused cards need the width for what to do about it.
+                if context.isActivelyTracking {
+                    Text(context.uprightSummary)
+                        .font(.system(.caption2, design: .rounded, weight: .semibold))
+                        .foregroundStyle(goodOnDark)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
+        // The card has a fixed height and width: larger sizes only truncate the labels.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityElement(children: .combine)
     }
 }

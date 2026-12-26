@@ -30,11 +30,12 @@ Simulator dev flags (Debug builds; pass with `SIMCTL_CHILD_` prefix to `simctl l
 | `SC_SESSIONS=1\|empty` | With `SC_TAB=2`, add sample session graphs, or show the empty Analytics state |
 | `SC_ONBOARD=access\|wake\|name\|nudges` | Jump to an onboarding step (fresh install) |
 | `SC_SIM_SLOUCH_AFTER=n` | Simulated source slouches 30° after n seconds |
+| `SC_SIM_CYCLE=n` | Then alternate slouched and upright every n seconds |
 
 ## How it fits together
 
 - **Companion**: Choose a turtle, otter, or fox. The Today screen shows live posture and an idle or sleep animation. Tap an upright companion to wave.
-- **Measuring**: only while Sitwell is open on screen. There is no background mode, so iOS suspends the app (and the AirPods feed) when it leaves the screen or the phone locks. The screen is kept awake during a session (`isIdleTimerDisabled`); on return the session resumes without a false "session ended" notice.
+- **Measuring**: while Sitwell is on screen, or in the background and on the lock screen while Focus Sound plays (the `audio` background mode). Without Focus Sound iOS suspends the app, so the Live Activity switches to "Tracking paused" as it leaves. No automatic upright baseline is taken off screen unless it agrees with the previous one. Debug and TestFlight builds keep a short on-device tracking log (Focus Sound sheet → Copy diagnostic log).
 - **Friends**: `Sources/Social/`. `SocialStore` drives the UI; `CloudKitBackend` stores
   profiles (name, otter look, live status), links, and nudges in the CloudKit public
   database. `DemoBackend` is an offline demo (Settings → Debug → Demo friends).

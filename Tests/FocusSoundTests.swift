@@ -8,14 +8,14 @@ final class FocusSoundTests: XCTestCase {
         let defaults = PostureSettings()
         XCTAssertFalse(defaults.focusSoundEnabled, "Must default off to preserve foreground-only mode until opted in")
         XCTAssertEqual(defaults.focusSoundKind, .brownNoise)
-        XCTAssertEqual(defaults.focusSoundVolume, 0.35, accuracy: 0.001)
+        XCTAssertEqual(defaults.focusSoundVolume, 0.25, accuracy: 0.001)
         XCTAssertTrue(defaults.focusSoundMixWithOthers)
         XCTAssertTrue(defaults.focusSoundPostureChime)
 
         let legacy = try JSONDecoder().decode(PostureSettings.self, from: Data(#"{"thresholdDegrees":18}"#.utf8))
         XCTAssertFalse(legacy.focusSoundEnabled)
         XCTAssertEqual(legacy.focusSoundKind, .brownNoise)
-        XCTAssertEqual(legacy.focusSoundVolume, 0.35, accuracy: 0.001)
+        XCTAssertEqual(legacy.focusSoundVolume, 0.25, accuracy: 0.001)
         XCTAssertTrue(legacy.focusSoundMixWithOthers)
         XCTAssertTrue(legacy.focusSoundPostureChime)
     }
