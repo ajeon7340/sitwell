@@ -1,7 +1,7 @@
 import StoreKit
 import SwiftUI
 
-/// The Premium page: the companions up top, both plans side by side, one button.
+/// The Premium page: what you get, then the plans, with the button pinned below.
 struct PremiumSheet: View {
     @EnvironmentObject private var premium: PremiumStore
     @Environment(\.dismiss) private var dismiss
@@ -27,25 +27,28 @@ struct PremiumSheet: View {
 
     var body: some View {
         GeometryReader { geometry in
+            // Short screens and larger type get a smaller picture and one-line benefits,
+            // so both plans stay in view above the button.
+            let compact = geometry.size.height < 750 || typeSize > .large
             VStack(spacing: 0) {
+                topBar
                 ScrollView {
-                    VStack(spacing: 16) {
-                        hero(height: isLarge ? 140 : min(max(geometry.size.height * 0.25, 132), 232))
-                        VStack(spacing: 16) {
-                            title
-                            if premium.isPremiumActive {
-                                activeCard
-                            } else {
-                                planPicker
-                            }
-                            // At accessibility sizes a pinned bar would cover the page.
-                            if isLarge { actions }
-                            benefits
-                            finePrint
+                    VStack(spacing: compact ? 12 : 18) {
+                        if isLarge { title }
+                        hero(height: compact ? 96 : min(geometry.size.height * 0.2, 172))
+                        benefits(showsDetail: !compact)
+                        if premium.isPremiumActive {
+                            activeCard
+                        } else {
+                            planPicker
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 20)
+                        // At accessibility sizes a pinned bar would cover the page.
+                        if isLarge { actions }
+                        finePrint
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .padding(.bottom, 20)
                     .frame(maxWidth: 520)
                     .frame(maxWidth: .infinity)
                 }
@@ -54,19 +57,9 @@ struct PremiumSheet: View {
                 // SC_SCROLL=bottom opens scrolled to the end, for screenshots.
                 .defaultScrollAnchor(ProcessInfo.processInfo.environment["SC_SCROLL"] == "bottom" ? .bottom : .top)
                 #endif
-                if !isLarge {
-                    actions
-                        .frame(maxWidth: 480)
-                        .padding(.horizontal, 20)
-                        .padding(.top, 10)
-                        .padding(.bottom, 4)
-                        .frame(maxWidth: .infinity)
-                        .background(Theme.card.ignoresSafeArea(edges: .bottom))
-                        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
-                }
+                if !isLarge { pinnedBar }
             }
         }
-        .overlay(alignment: .topTrailing) { closeButton }
         .foregroundStyle(Theme.ink)
         .background(Theme.paper.ignoresSafeArea())
         .presentationDetents([.large])
@@ -89,60 +82,125 @@ struct PremiumSheet: View {
         }
     }
 
+    // MARK: Header
+
+    /// Close keeps its own row, so it never floats over prices or legal text.
+    private var topBar: some View {
+        Group {
+            // A large title takes several lines; it scrolls with the page instead.
+            if isLarge {
+                Color.clear.frame(height: Theme.controlSize)
+            } else {
+                title
+            }
+        }
+        .padding(.horizontal, 54)
+        .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
+        .overlay(alignment: .trailing) { closeButton }
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+    }
+
+    private var title: some View {
+        Text("Sitwell Premium")
+            .font(Theme.display(.title2))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private var closeButton: some View {
         Button { dismiss() } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.subText)
                 .frame(width: 32, height: 32)
-                .background(Theme.card, in: Circle())
-                .frame(width: 44, height: 44)
+                .background(Theme.ink.opacity(0.07), in: Circle())
+                .frame(width: Theme.controlSize, height: Theme.controlSize)
                 .contentShape(Rectangle())
         }
         .buttonStyle(SitwellPress())
-        .padding(.top, 8)
         .padding(.trailing, 10)
         .accessibilityLabel("Close")
     }
 
-    // MARK: Header
-
+    /// The two companions Premium adds, facing each other.
     private func hero(height: CGFloat) -> some View {
         Meadow()
             .frame(height: height)
-            .overlay(alignment: .bottom) {
+            .overlay {
                 GeometryReader { geometry in
-                    let side = min(geometry.size.width * 0.38, height * 0.78)
+                    let side = min(geometry.size.width * 0.46, height * 1.02)
                     ZStack(alignment: .bottom) {
-                        companion(.otter, side: side * 0.92).offset(x: -side * 0.82, y: -height * 0.03)
-                        companion(.fox, side: side * 0.92).offset(x: side * 0.82, y: -height * 0.03)
-                        companion(.turtle, side: side * 1.08).offset(y: height * 0.02)
+                        companion(.otter, pose: "Stretch", frame: 22, side: side)
+                            .offset(x: -side * 0.48)
+                        companion(.fox, pose: "Idle", frame: 0, side: side)
+                            .scaleEffect(x: -1, y: 1)
+                            .offset(x: side * 0.48)
+                        Image(systemName: "sparkles")
+                            .font(.system(size: side * 0.14, weight: .medium))
+                            .foregroundStyle(Theme.coin)
+                            .offset(y: -side * 0.62)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, height * 0.04)
                 }
-                .accessibilityHidden(true)
             }
-            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .accessibilityHidden(true)
     }
 
-    private func companion(_ species: Species, side: CGFloat) -> some View {
-        Image(OtterSprite.name(Avatar(species: species), "Idle", 0))
+    private func companion(_ species: Species, pose: String, frame: Int, side: CGFloat) -> some View {
+        Image(OtterSprite.name(Avatar(species: species), pose, frame))
             .resizable()
             .scaledToFit()
-            .frame(width: side, height: side)
+            .frame(width: side)
+            .background(alignment: .bottom) {
+                Ellipse().fill(Theme.ink.opacity(0.12))
+                    .frame(width: side * 0.7, height: side * 0.07)
+                    .offset(y: -side * 0.01)
+            }
     }
 
-    private var title: some View {
-        VStack(spacing: 4) {
-            Text("Sitwell Premium")
-                .font(Theme.display(.title))
-                .accessibilityAddTraits(.isHeader)
-            Text("See your posture patterns and meet two more companions.")
-                .font(Theme.rounded(.subheadline, .medium))
-                .foregroundStyle(Theme.subText)
+    // MARK: Benefits
+
+    private func benefits(showsDetail: Bool) -> some View {
+        VStack(alignment: .leading, spacing: showsDetail ? 12 : 8) {
+            benefit("chart.xyaxis.line", Theme.greenText, Theme.greenLight, "Trends and session graphs",
+                    showsDetail ? "See when you tend to lean, and look back at each session." : nil)
+            benefit("pawprint.fill", Theme.warnText, Theme.warnLight, "Otter and Fox",
+                    showsDetail ? "Two more companions to sit with you." : nil)
+            if SitwellAds.isBannerConfigured {
+                benefit("rectangle.slash", Theme.coinText, Theme.coinLight, "No ads",
+                        showsDetail ? "Use Sitwell without banners or videos." : nil)
+            }
         }
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
+        .cardStyle(showsDetail ? 14 : 10)
+    }
+
+    private func benefit(_ symbol: String, _ tint: Color, _ fill: Color,
+                         _ title: String, _ detail: String?) -> some View {
+        HStack(alignment: detail == nil ? .center : .top, spacing: 12) {
+            if !isLarge {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 32, height: 32)
+                    .background(fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(Theme.rounded(.callout, .bold))
+                if let detail {
+                    Text(detail)
+                        .font(Theme.rounded(.footnote))
+                        .foregroundStyle(Theme.subText)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Plans
@@ -166,85 +224,108 @@ struct PremiumSheet: View {
             .frame(maxWidth: .infinity, minHeight: 104)
             .cardStyle(14)
         } else {
-            let layout = isLarge
-                ? AnyLayout(VStackLayout(spacing: 14))
-                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-            layout {
+            VStack(spacing: 10) {
                 ForEach(plans) { planCard($0) }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, saving == nil || isLarge ? 0 : 8)
         }
     }
 
     private func planCard(_ product: PremiumPlans.Offer) -> some View {
         let isSelected = product.id == selected?.id
         let isYearly = product.id == PremiumStore.yearlyID
-        let period = product.period
         let badge = isYearly ? saving.map { "Save \($0)%" } : nil
-        let perMonth = product.perMonth
         let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
 
         return Button {
             withAnimation(reducedMotion ? nil : .easeOut(duration: 0.16)) { choice = product.id }
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(isYearly ? "Yearly" : "Monthly")
-                        .font(Theme.rounded(.subheadline, .bold))
-                    Spacer(minLength: 0)
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(isSelected ? Theme.ink : Theme.subText)
+            HStack(spacing: 12) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3.weight(.semibold))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .foregroundStyle(isSelected ? Theme.ink : Theme.subText)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            planName(isYearly, badge: badge)
+                            monthlyEquivalent(product.perMonth)
+                        }
+                        Spacer(minLength: 0)
+                        planPrice(product, alignment: .trailing)
+                    }
+                    // Larger type: the badge moves under the name so the price keeps its column.
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            planName(isYearly, badge: badge, stacked: true)
+                            monthlyEquivalent(product.perMonth)
+                        }
+                        Spacer(minLength: 0)
+                        planPrice(product, alignment: .trailing)
+                    }
+                    // Very large type or a long local price: stack, with the billed amount first.
+                    VStack(alignment: .leading, spacing: 6) {
+                        planName(isYearly, badge: badge, stacked: isLarge)
+                        planPrice(product, alignment: .leading)
+                        monthlyEquivalent(product.perMonth)
+                    }
                 }
-                // At accessibility sizes a badge on the border would cover the plan name.
-                if isLarge, let badge { badgeLabel(badge) }
-                Text(product.displayPrice)
-                    .font(Theme.display(.title))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                Text(period.perText)
-                    .font(Theme.rounded(.footnote, .semibold))
-                    .foregroundStyle(Theme.subText)
-                if let perMonth {
-                    Text("\(perMonth) a month")
-                        .font(Theme.rounded(.caption))
-                        .foregroundStyle(Theme.subText)
-                        .padding(.top, 2)
-                }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(14)
-            .padding(.top, 4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .frame(minHeight: 66)
             .background(isSelected ? Theme.card : Theme.card.opacity(0.55), in: shape)
             .overlay(shape.strokeBorder(isSelected ? Theme.ink : Theme.ink.opacity(0.14),
                                         lineWidth: isSelected ? 2.5 : 1))
-            .overlay(alignment: .top) {
-                if !isLarge, let badge {
-                    badgeLabel(badge)
-                        .fixedSize()
-                        .alignmentGuide(.top) { $0[VerticalAlignment.center] }
-                }
-            }
             .contentShape(shape)
         }
         .buttonStyle(SitwellPress())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([isYearly ? "Yearly plan" : "Monthly plan",
-                             "\(product.displayPrice) \(period.perText)",
-                             perMonth.map { "\($0) a month" },
+                             "\(product.displayPrice) \(product.period.perText)",
+                             product.perMonth.map { "\($0) a month" },
                              badge].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
-    private func badgeLabel(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.rounded(.caption, .bold))
-            .foregroundStyle(Theme.card)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 3)
-            .background(Theme.leafInk, in: Capsule())
+    private func planName(_ isYearly: Bool, badge: String?, stacked: Bool = false) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                             : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Text(isYearly ? "Yearly" : "Monthly")
+                .font(Theme.rounded(.headline, .bold))
+            if let badge {
+                Text(badge)
+                    .font(Theme.rounded(.caption, .bold))
+                    .foregroundStyle(Theme.card)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Theme.leafInk, in: Capsule())
+            }
+        }
+    }
+
+    @ViewBuilder private func monthlyEquivalent(_ price: String?) -> some View {
+        if let price {
+            Text("\(price) a month")
+                .font(Theme.rounded(.footnote, .medium))
+                .foregroundStyle(Theme.subText)
+        }
+    }
+
+    /// The billed amount stays the largest price on the page.
+    private func planPrice(_ product: PremiumPlans.Offer, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 1) {
+            Text(product.displayPrice)
+                .font(Theme.display(.title2))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(product.period.perText)
+                .font(Theme.rounded(.footnote, .medium))
+                .foregroundStyle(Theme.subText)
+        }
     }
 
     private var activeCard: some View {
@@ -263,8 +344,18 @@ struct PremiumSheet: View {
 
     // MARK: Button and legal
 
+    private var pinnedBar: some View {
+        actions
+            .frame(maxWidth: 480)
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .frame(maxWidth: .infinity)
+            .background(Theme.card.ignoresSafeArea(edges: .bottom))
+            .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+    }
+
     private var actions: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             if premium.isPremiumActive {
                 primaryButton("Manage subscription") { showsManagement = true }
             } else if let product = selected {
@@ -279,12 +370,7 @@ struct PremiumSheet: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 24) { footerLinks }
-                VStack(spacing: 0) { footerLinks }
-            }
-            .font(Theme.rounded(.footnote, .semibold))
-            .foregroundStyle(Theme.subText)
+            footer
         }
         .frame(maxWidth: .infinity)
     }
@@ -293,7 +379,9 @@ struct PremiumSheet: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if busy { ProgressView().tint(Theme.card) }
-                Text(title).multilineTextAlignment(.center)
+                Text(title)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 16)
         }
@@ -301,15 +389,38 @@ struct PremiumSheet: View {
         .disabled(busy)
     }
 
-    @ViewBuilder private var footerLinks: some View {
+    /// One row when it fits; otherwise Restore gets its own line above the legal links.
+    private var footer: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 20) {
+                restoreButton
+                legalLinks
+            }
+            VStack(spacing: 0) {
+                restoreButton
+                HStack(spacing: 20) { legalLinks }
+            }
+            VStack(spacing: 0) {
+                restoreButton
+                legalLinks
+            }
+        }
+        .font(Theme.rounded(.footnote, .semibold))
+        .foregroundStyle(Theme.subText)
+    }
+
+    @ViewBuilder private var restoreButton: some View {
         if !premium.isPremiumActive {
             footerButton("Restore purchases") { Task { await premium.restore() } }
                 .disabled(premium.isLoading)
         }
-        footerButton("Terms") {
+    }
+
+    @ViewBuilder private var legalLinks: some View {
+        footerButton("Terms of Use") {
             webDestination = InAppWebDestination(title: "Terms of Use", url: AppLinks.terms)
         }
-        footerButton("Privacy") {
+        footerButton("Privacy Policy") {
             webDestination = InAppWebDestination(title: "Privacy Policy", url: AppLinks.privacy)
         }
     }
@@ -317,57 +428,9 @@ struct PremiumSheet: View {
     private func footerButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(minWidth: Theme.controlSize, minHeight: Theme.controlSize)
                 .contentShape(Rectangle())
         }
-    }
-
-    // MARK: Benefits
-
-    private var benefits: some View {
-        VStack(spacing: 0) {
-            benefit("chart.xyaxis.line", Theme.green, "Detailed analytics",
-                    "When you tend to lean, and trends over longer periods.")
-            divider
-            benefit("waveform.path", Theme.friend, "Session graphs",
-                    "Look back at head movement in each tracked session.")
-            divider
-            benefit("pawprint.fill", Theme.warn, "Otter and Fox",
-                    "Two more companions to sit with you.")
-            if SitwellAds.isBannerConfigured {
-                divider
-                benefit("rectangle.slash", Theme.coin, "No ads",
-                        "Use Sitwell without banners or videos.")
-            }
-        }
-        .cardStyle(4)
-    }
-
-    private var divider: some View {
-        Rectangle().fill(Theme.hairline).frame(height: 1).padding(.leading, isLarge ? 12 : 60)
-    }
-
-    private func benefit(_ symbol: String, _ tint: Color, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            if !isLarge {
-                Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 38, height: 38)
-                    .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Theme.rounded(.body, .bold))
-                Text(detail)
-                    .font(Theme.rounded(.footnote))
-                    .foregroundStyle(Theme.subText)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(10)
-        .accessibilityElement(children: .combine)
     }
 
     private var finePrint: some View {
