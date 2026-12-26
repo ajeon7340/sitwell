@@ -326,6 +326,10 @@ struct OtterView: View {
     /// Forward posture captured at the instant the wearer recovered, retained while the
     /// sensor settles so the reverse motion begins from the visible drawing on screen.
     var recoveryStartProgress: Double = 0
+    /// Seconds into the idle loop to start at, so companions side by side don't move in step.
+    var idlePhase: TimeInterval = 0
+    /// Off where the companion only idles, to keep posture drawings out of the image cache.
+    var warmsPosture = true
     @State private var neutralIdleStart = Date()
     @State private var sleepStart = Date()
 
@@ -373,7 +377,7 @@ struct OtterView: View {
         .accessibilityHidden(true)
         .task(id: avatar.species) {
             OtterSprite.warmIdleFrames(for: avatar)
-            OtterSprite.warmPostureFrames(for: avatar)
+            if warmsPosture { OtterSprite.warmPostureFrames(for: avatar) }
         }
         .onChange(of: pose) { _, newPose in
             if case .upright = newPose { neutralIdleStart = .now }
@@ -430,7 +434,7 @@ struct OtterView: View {
     /// settle into the first idle drawing without a size or anchor jump.
     private var neutralIdle: some View {
         TimelineView(.periodic(from: neutralIdleStart, by: 1 / 20)) { context in
-            let elapsed = max(0, context.date.timeIntervalSince(neutralIdleStart))
+            let elapsed = max(0, context.date.timeIntervalSince(neutralIdleStart)) + idlePhase
             frame(OtterSprite.name(avatar, "Idle", OtterSprite.idleFrame(at: elapsed, species: avatar.species)))
         }
     }

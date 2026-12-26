@@ -61,10 +61,16 @@ enum PremiumPlans {
         trial == nil ? "Subscribe for \(price) \(period.perText)" : "Start free trial"
     }
 
-    /// The sentence shown right by the button.
+    /// The small print under the button: what is billed, how often, and that it renews.
     static func terms(trial: Length?, price: String, period: Length) -> String {
-        let renewal = "Renews automatically until cancelled."
+        let renewal = "Auto-renews unless cancelled at least 24 hours before the period ends."
         guard let trial else { return "\(price) \(period.perText). \(renewal)" }
         return "Free for \(trial.text), then \(price) \(period.perText). \(renewal)"
+    }
+
+    /// The tag on a plan card. Only monthly carries one, and only while this account can
+    /// still start its trial (`Offer.trial` is nil otherwise).
+    static func trialTag(for offer: Offer, monthlyID: String) -> String? {
+        offer.id == monthlyID && offer.trial != nil ? "Free trial" : nil
     }
 }

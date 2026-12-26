@@ -44,7 +44,6 @@ struct PremiumSheet: View {
                         }
                         // At accessibility sizes a pinned bar would cover the page.
                         if isLarge { actions }
-                        finePrint
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
@@ -124,23 +123,21 @@ struct PremiumSheet: View {
         .accessibilityLabel("Close")
     }
 
-    /// The two companions Premium adds, facing each other.
+    /// All three companions idling on one ground line, the outer two facing inwards.
     private func hero(height: CGFloat) -> some View {
         Meadow()
             .frame(height: height)
             .overlay {
                 GeometryReader { geometry in
-                    let side = min(geometry.size.width * 0.46, height * 1.02)
+                    // One canvas size for all three keeps their authored relative sizes.
+                    let side = min(geometry.size.width / 2.2, height * 1.02)
                     ZStack(alignment: .bottom) {
-                        companion(.otter, pose: "Stretch", frame: 22, side: side)
-                            .offset(x: -side * 0.48)
-                        companion(.fox, pose: "Idle", frame: 0, side: side)
+                        companion(.otter, side: side, phase: 0)
+                            .offset(x: -side * 0.67)
+                        companion(.turtle, side: side, phase: 1.1)
+                        companion(.fox, side: side, phase: 2.05)
                             .scaleEffect(x: -1, y: 1)
-                            .offset(x: side * 0.48)
-                        Image(systemName: "sparkles")
-                            .font(.system(size: side * 0.14, weight: .medium))
-                            .foregroundStyle(Theme.coin)
-                            .offset(y: -side * 0.62)
+                            .offset(x: side * 0.68)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, height * 0.04)
@@ -150,16 +147,23 @@ struct PremiumSheet: View {
             .accessibilityHidden(true)
     }
 
-    private func companion(_ species: Species, pose: String, frame: Int, side: CGFloat) -> some View {
-        Image(OtterSprite.name(Avatar(species: species), pose, frame))
-            .resizable()
-            .scaledToFit()
-            .frame(width: side)
-            .background(alignment: .bottom) {
-                Ellipse().fill(Theme.ink.opacity(0.12))
-                    .frame(width: side * 0.7, height: side * 0.07)
-                    .offset(y: -side * 0.01)
+    private func companion(_ species: Species, side: CGFloat, phase: TimeInterval) -> some View {
+        let avatar = Avatar(species: species)
+        return Group {
+            if reducedMotion {
+                Image(OtterSprite.name(avatar, "Idle", 0))
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                OtterView(avatar: avatar, idlePhase: phase, warmsPosture: false)
             }
+        }
+        .frame(width: side, height: side / OtterSprite.aspect)
+        .background(alignment: .bottom) {
+            Ellipse().fill(Theme.ink.opacity(0.12))
+                .frame(width: side * 0.6, height: side * 0.07)
+                .offset(y: -side * 0.01)
+        }
     }
 
     // MARK: Benefits
@@ -234,42 +238,46 @@ struct PremiumSheet: View {
         let isSelected = product.id == selected?.id
         let isYearly = product.id == PremiumStore.yearlyID
         let badge = isYearly ? saving.map { "Save \($0)%" } : nil
+        let trialTag = PremiumPlans.trialTag(for: product, monthlyID: PremiumStore.monthlyID)
         let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
 
         return Button {
             withAnimation(reducedMotion ? nil : .easeOut(duration: 0.16)) { choice = product.id }
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3.weight(.semibold))
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .foregroundStyle(isSelected ? Theme.ink : Theme.subText)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            planName(isYearly, badge: badge)
+            VStack(alignment: .leading, spacing: 4) {
+                if let trialTag { tag(trialTag) }
+                HStack(spacing: 12) {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .foregroundStyle(isSelected ? Theme.ink : Theme.subText)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                planName(isYearly, badge: badge)
+                                monthlyEquivalent(product.perMonth)
+                            }
+                            Spacer(minLength: 0)
+                            planPrice(product, alignment: .trailing)
+                        }
+                        // Larger type: the badge moves under the name so the price keeps its column.
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                planName(isYearly, badge: badge, stacked: true)
+                                monthlyEquivalent(product.perMonth)
+                            }
+                            Spacer(minLength: 0)
+                            planPrice(product, alignment: .trailing)
+                        }
+                        // Very large type or a long local price: stack, with the billed amount first.
+                        VStack(alignment: .leading, spacing: 6) {
+                            planName(isYearly, badge: badge, stacked: isLarge)
+                            planPrice(product, alignment: .leading)
                             monthlyEquivalent(product.perMonth)
                         }
-                        Spacer(minLength: 0)
-                        planPrice(product, alignment: .trailing)
                     }
-                    // Larger type: the badge moves under the name so the price keeps its column.
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            planName(isYearly, badge: badge, stacked: true)
-                            monthlyEquivalent(product.perMonth)
-                        }
-                        Spacer(minLength: 0)
-                        planPrice(product, alignment: .trailing)
-                    }
-                    // Very large type or a long local price: stack, with the billed amount first.
-                    VStack(alignment: .leading, spacing: 6) {
-                        planName(isYearly, badge: badge, stacked: isLarge)
-                        planPrice(product, alignment: .leading)
-                        monthlyEquivalent(product.perMonth)
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
@@ -285,7 +293,7 @@ struct PremiumSheet: View {
         .accessibilityLabel([isYearly ? "Yearly plan" : "Monthly plan",
                              "\(product.displayPrice) \(product.period.perText)",
                              product.perMonth.map { "\($0) a month" },
-                             badge].compactMap { $0 }.joined(separator: ", "))
+                             badge, trialTag].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -295,15 +303,17 @@ struct PremiumSheet: View {
         return layout {
             Text(isYearly ? "Yearly" : "Monthly")
                 .font(Theme.rounded(.headline, .bold))
-            if let badge {
-                Text(badge)
-                    .font(Theme.rounded(.caption, .bold))
-                    .foregroundStyle(Theme.card)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Theme.leafInk, in: Capsule())
-            }
+            if let badge { tag(badge) }
         }
+    }
+
+    private func tag(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.rounded(.caption, .bold))
+            .foregroundStyle(Theme.card)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Theme.leafInk, in: Capsule())
     }
 
     @ViewBuilder private func monthlyEquivalent(_ price: String?) -> some View {
@@ -366,7 +376,8 @@ struct PremiumSheet: View {
                     Task { await premium.purchase(productID: product.id) }
                 }
                 Text(PremiumPlans.terms(trial: trial, price: product.displayPrice, period: period))
-                    .font(Theme.rounded(.footnote, .medium))
+                    .font(Theme.rounded(.caption))
+                    .foregroundStyle(Theme.subText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -431,13 +442,5 @@ struct PremiumSheet: View {
                 .frame(minWidth: Theme.controlSize, minHeight: Theme.controlSize)
                 .contentShape(Rectangle())
         }
-    }
-
-    private var finePrint: some View {
-        Text("Payment is charged to your Apple Account when you confirm, or when a free trial ends. The subscription renews at the same price unless you cancel at least 24 hours before the current period ends. Cancel in the Settings app: tap your name, then Subscriptions.")
-            .font(Theme.rounded(.footnote))
-            .foregroundStyle(Theme.subText)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
