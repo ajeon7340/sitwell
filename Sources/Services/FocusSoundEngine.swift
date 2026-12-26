@@ -67,6 +67,34 @@ final class FocusSoundSynthesizer {
         }
     }
 
+    /// One channel's filter state for each soundscape, so switching never hands one
+    /// sound's filter values to another and the two can overlap during a crossfade.
+    private struct ChannelVoices {
+        var brownNoise: ChannelState
+        var softRain: ChannelState
+        var meadowBreeze: ChannelState
+
+        init(seed: UInt64, lfoPhase: Float) {
+            brownNoise = ChannelState(rng: seed, lfoPhase: lfoPhase)
+            softRain = ChannelState(rng: seed ^ 0xA5A5_5A5A_0F0F_F0F0, lfoPhase: lfoPhase)
+            meadowBreeze = ChannelState(rng: seed ^ 0x3C3C_C3C3_6969_9696, lfoPhase: lfoPhase)
+        }
+    }
+
+    /// Per-sound gain that makes the three equally loud (K-weighted, ITU-R BS.1770) at any
+    /// slider position. Brown Noise, the default sound, is the reference; the others are
+    /// only ever lowered to it: Soft Rain by 9.7 dB, Meadow Breeze by 0.6 dB.
+    /// Re-measure (`FocusSoundTests`) after changing any synthesis below.
+    static func loudnessTrim(_ kind: FocusSoundKind) -> Float {
+        switch kind {
+        case .brownNoise: return 1
+        case .softRain: return 0.327
+        case .meadowBreeze: return 0.934
+        }
+    }
+
+    static let switchFadeSeconds: Float = 0.25
+
     /// Share of the normal ambient output gain kept while another app plays audio.
     static let duckedGainRatio: Float = 0.05
     static let duckFadeSeconds: Float = 0.4
@@ -78,8 +106,12 @@ final class FocusSoundSynthesizer {
     private var targetDuckGain: Float = 1
 
     // Render-thread-only DSP state (accessed sequentially inside the audio callback).
-    private var left = ChannelState(rng: 0x517_C0DE_1234_5678, lfoPhase: 0.0)
-    private var right = ChannelState(rng: 0x9E3_779B_97F4_A7C1, lfoPhase: 1.8)
+    private var left = ChannelVoices(seed: 0x517_C0DE_1234_5678, lfoPhase: 0.0)
+    private var right = ChannelVoices(seed: 0x9E3_779B_97F4_A7C1, lfoPhase: 1.8)
+    /// The soundscape being rendered, and the one still fading out while `switchProgress < 1`.
+    private var currentKind: FocusSoundKind
+    private var previousKind: FocusSoundKind
+    private var switchProgress: Float = 1
     private var smoothedGain: Float = 0
     /// Scales the ambient sound only; the chime follows the un-ducked gain.
     private var duckGain: Float = 1
@@ -94,6 +126,8 @@ final class FocusSoundSynthesizer {
             kind: kind,
             volume: PostureSettings.clampedFocusSoundVolume(volume)
         )
+        currentKind = kind
+        previousKind = kind
     }
 
     func update(kind: FocusSoundKind, volume: Double) {
@@ -123,7 +157,13 @@ final class FocusSoundSynthesizer {
         os_unfair_lock_unlock(&lock)
     }
 
+    /// Call only while not rendering.
     func resetFadeIn() {
+        os_unfair_lock_lock(&lock)
+        currentKind = targetParameters.kind
+        os_unfair_lock_unlock(&lock)
+        previousKind = currentKind
+        switchProgress = 1
         smoothedGain = 0
         chimeRemainingSamples = 0
         chimeElapsedSamples = 0
@@ -160,6 +200,8 @@ final class FocusSoundSynthesizer {
         let duckDownStep = duckRange / (sr * Self.duckFadeSeconds)
         let duckUpStep = duckRange / (sr * Self.restoreFadeSeconds)
 
+        let switchStep = 1 / max(1, sr * Self.switchFadeSeconds)
+
         for frame in 0..<frameCount {
             smoothedGain += (targetGain - smoothedGain) * gainSlew
             if duckGain > duckTarget {
@@ -169,8 +211,24 @@ final class FocusSoundSynthesizer {
             }
             let ambientGain = smoothedGain * duckGain
 
-            let sampleL = nextAmbientSample(state: &left, kind: params.kind, sampleRate: sr, lfoRate: 0.11)
-            let sampleR = nextAmbientSample(state: &right, kind: params.kind, sampleRate: sr, lfoRate: 0.15)
+            // A change of sound starts once any earlier crossfade has finished.
+            if switchProgress >= 1, params.kind != currentKind {
+                previousKind = currentKind
+                currentKind = params.kind
+                switchProgress = 0
+            }
+            var sampleL = nextTrimmedSample(voices: &left, kind: currentKind, sampleRate: sr, lfoRate: 0.11)
+            var sampleR = nextTrimmedSample(voices: &right, kind: currentKind, sampleRate: sr, lfoRate: 0.15)
+            if switchProgress < 1 {
+                // Equal-power crossfade: the two noises are independent, so loudness holds.
+                let fadeIn = sinf(switchProgress * .pi / 2)
+                let fadeOut = cosf(switchProgress * .pi / 2)
+                sampleL = sampleL * fadeIn + fadeOut
+                    * nextTrimmedSample(voices: &left, kind: previousKind, sampleRate: sr, lfoRate: 0.11)
+                sampleR = sampleR * fadeIn + fadeOut
+                    * nextTrimmedSample(voices: &right, kind: previousKind, sampleRate: sr, lfoRate: 0.15)
+                switchProgress = min(1, switchProgress + switchStep)
+            }
             let chime = nextChimeSample(sampleRate: sr, ambientGain: smoothedGain)
 
             let outL = tanhf(sampleL * ambientGain + chime)
@@ -180,6 +238,20 @@ final class FocusSoundSynthesizer {
                 rightBuffer[frame] = outR
             }
         }
+    }
+
+    private func nextTrimmedSample(voices: inout ChannelVoices, kind: FocusSoundKind,
+                                   sampleRate: Float, lfoRate: Float) -> Float {
+        let sample: Float
+        switch kind {
+        case .brownNoise:
+            sample = nextAmbientSample(state: &voices.brownNoise, kind: kind, sampleRate: sampleRate, lfoRate: lfoRate)
+        case .softRain:
+            sample = nextAmbientSample(state: &voices.softRain, kind: kind, sampleRate: sampleRate, lfoRate: lfoRate)
+        case .meadowBreeze:
+            sample = nextAmbientSample(state: &voices.meadowBreeze, kind: kind, sampleRate: sampleRate, lfoRate: lfoRate)
+        }
+        return sample * Self.loudnessTrim(kind)
     }
 
     private func nextAmbientSample(state: inout ChannelState, kind: FocusSoundKind,

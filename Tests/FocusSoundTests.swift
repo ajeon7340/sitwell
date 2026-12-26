@@ -332,6 +332,130 @@ final class FocusSoundTests: XCTestCase {
         }
     }
 
+    // MARK: Equal loudness across soundscapes
+
+    func testLoudnessMeterMatchesReferenceTone() {
+        for rate in [44_100.0, 48_000.0] {
+            let sine = (0..<Int(rate) * 5).map { Float(sin(2 * .pi * 997 * Double($0) / rate)) }
+            let silence = [Float](repeating: 0, count: sine.count)
+            // ITU-R BS.1770: a full-scale 997 Hz sine in one channel reads -3.01 LKFS.
+            XCTAssertEqual(loudness([sine, silence], sampleRate: rate), -3.01, accuracy: 0.05)
+            XCTAssertEqual(loudness([sine, sine], sampleRate: rate), 0, accuracy: 0.05)
+        }
+    }
+
+    /// 100 s is one full cycle of Meadow Breeze's two swells (0.11 and 0.15 Hz).
+    func testSoundscapesAreEquallyLoudWithoutClipping() {
+        let low = PostureSettings.minFocusSoundVolume
+        let middle = PostureSettings.defaultFocusSoundVolume
+        let high = PostureSettings.maxFocusSoundVolume
+        let cases: [(volume: Double, ducked: Bool, rate: Double)] = [
+            (low, false, 48_000), (middle, false, 48_000), (high, false, 48_000),
+            (low, true, 48_000), (middle, true, 48_000), (high, true, 48_000),
+            (middle, false, 44_100),
+        ]
+        for (volume, ducked, rate) in cases {
+            var levels: [Double] = []
+            for kind in FocusSoundKind.allCases {
+                let synth = FocusSoundSynthesizer(kind: kind, volume: volume)
+                synth.setDucked(ducked)
+                synth.snapDucking()
+                _ = renderStereo(synth, frames: Int(rate) * 2, sampleRate: rate) // past the fade-in
+                let channels = renderStereo(synth, frames: Int(rate) * 100, sampleRate: rate)
+                let peak = channels.joined().reduce(Float(0)) { max($0, abs($1)) }
+                let level = loudness(channels, sampleRate: rate)
+                levels.append(level)
+
+                let context = "\(kind) volume \(volume) ducked \(ducked) \(rate) Hz"
+                XCTAssertGreaterThan(peak, 0, "\(context): silence would end background tracking")
+                XCTAssertLessThan(peak, 0.7, "\(context): needs at least 3 dB of headroom")
+                XCTAssertTrue(level.isFinite, context)
+            }
+            XCTAssertLessThanOrEqual(levels.max()! - levels.min()!, 1.5,
+                                     "volume \(volume) ducked \(ducked) \(rate) Hz: \(levels) LUFS")
+        }
+    }
+
+    func testSwitchingSoundsCrossfadesWithoutAJump() {
+        let volume = PostureSettings.maxFocusSoundVolume
+        for from in FocusSoundKind.allCases {
+            for to in FocusSoundKind.allCases where to != from {
+                let steady = FocusSoundSynthesizer(kind: from, volume: volume)
+                let switching = FocusSoundSynthesizer(kind: from, volume: volume)
+                _ = render(steady, frames: 44_100)
+                _ = render(switching, frames: 44_100)
+                switching.update(kind: to, volume: volume)
+
+                let old = render(steady, frames: 44_100)
+                let new = render(switching, frames: 44_100)
+                // The first millisecond is still the old sound: nothing steps.
+                for i in 0..<44 {
+                    XCTAssertEqual(new[i], old[i], accuracy: 0.005, "\(from) to \(to), frame \(i)")
+                }
+                // Once faded, only the new sound is left.
+                let settled = FocusSoundSynthesizer(kind: to, volume: volume)
+                _ = render(settled, frames: 44_100)
+                let ratio = rms(Array(new[22_050...])) / rms(render(settled, frames: 44_100))
+                XCTAssertEqual(ratio, 1, accuracy: 0.25, "\(from) to \(to)")
+            }
+        }
+    }
+
+    private func renderStereo(_ synth: FocusSoundSynthesizer, frames: Int, sampleRate: Double) -> [[Float]] {
+        var left = [Float](repeating: 0, count: frames)
+        var right = left
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                synth.render(sampleRate: sampleRate, frameCount: frames,
+                             leftBuffer: l.baseAddress!, rightBuffer: r.baseAddress!)
+            }
+        }
+        return [left, right]
+    }
+
+    /// Integrated loudness in LUFS (ITU-R BS.1770): K-weighting, 400 ms blocks every
+    /// 100 ms, then the -10 LU relative gate. The absolute gate is lowered from -70 to
+    /// -100 LUFS because a lowered Focus Sound at the bottom of the slider sits below -70.
+    private func loudness(_ channels: [[Float]], sampleRate: Double) -> Double {
+        // The BS.1770 filters, designed for any sample rate.
+        var k = tan(Double.pi * 1681.974450955533 / sampleRate)
+        var q = 0.7071752369554196
+        let vh = pow(10, 3.999843853973347 / 20)
+        let vb = pow(vh, 0.4996667741545416)
+        var a0 = 1 + k / q + k * k
+        let shelf = (b: [(vh + vb * k / q + k * k) / a0, 2 * (k * k - vh) / a0, (vh - vb * k / q + k * k) / a0],
+                     a: [2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0])
+        k = tan(Double.pi * 38.13547087602444 / sampleRate)
+        q = 0.5003270373238773
+        a0 = 1 + k / q + k * k
+        let highPass = (b: [1.0, -2.0, 1.0], a: [2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0])
+
+        let step = Int(sampleRate / 10)
+        var energy = [Double](repeating: 0, count: channels[0].count / step)
+        for channel in channels {
+            var s1 = 0.0, s2 = 0.0, h1 = 0.0, h2 = 0.0
+            for i in 0..<energy.count * step {
+                let x = Double(channel[i])
+                let y = shelf.b[0] * x + s1
+                s1 = shelf.b[1] * x - shelf.a[0] * y + s2
+                s2 = shelf.b[2] * x - shelf.a[1] * y
+                let z = highPass.b[0] * y + h1
+                h1 = highPass.b[1] * y - highPass.a[0] * z + h2
+                h2 = highPass.b[2] * y - highPass.a[1] * z
+                energy[i / step] += z * z
+            }
+        }
+        let blockFrames = Double(4 * step)
+        let blocks: [Double] = (0...energy.count - 4).map { i -> Double in
+            energy[i..<i + 4].reduce(0, +) / blockFrames
+        }
+        func lufs(_ power: Double) -> Double { -0.691 + 10 * log10(power) }
+        func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
+        let audible = blocks.filter { lufs($0) > -100 }
+        let relativeGate = lufs(mean(audible)) - 10
+        return lufs(mean(audible.filter { lufs($0) > relativeGate }))
+    }
+
     func testAppInfoPlistDeclaresAudioBackgroundMode() {
         let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
         XCTAssertTrue(modes.contains("audio"), "UIBackgroundModes must declare audio for Focus Sound background sessions")
