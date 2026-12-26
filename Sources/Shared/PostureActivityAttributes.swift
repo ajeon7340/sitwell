@@ -27,6 +27,9 @@ struct PostureActivityAttributes: ActivityAttributes {
             }
         }
 
+        /// Same deadline as ActivityContent.staleDate, even if WidgetKit delays its stale render.
+        var validUntil: Date?
+        var updatedAt: Date?
         var posture: Posture
         /// Whole minutes of good posture accrued this session.
         var goodMinutes: Int
@@ -42,6 +45,8 @@ struct PostureActivityAttributes: ActivityAttributes {
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
+            updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
+            validUntil = try container.decodeIfPresent(Date.self, forKey: .validUntil)
             posture = try container.decode(Posture.self, forKey: .posture)
             goodMinutes = try container.decode(Int.self, forKey: .goodMinutes)
             species = try container.decodeIfPresent(String.self, forKey: .species)

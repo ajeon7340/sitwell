@@ -17,22 +17,26 @@ private let inkCard = Color(red: 0x4A / 255, green: 0x38 / 255, blue: 0x2E / 255
 private let slouchCard = Color(red: 0x5B / 255, green: 0x35 / 255, blue: 0x29 / 255)
 
 private extension ActivityViewContext where Attributes == PostureActivityAttributes {
+    var expired: Bool {
+        isStale || (state.validUntil ?? .distantPast) <= Date()
+    }
+
     var isNotMeasuring: Bool {
-        state.accent(isStale: isStale) == .paused
+        state.accent(isStale: expired) == .paused
     }
 
     var isActivelyTracking: Bool {
-        !isStale && !isNotMeasuring
+        !expired && !isNotMeasuring
     }
 
     /// A posture that stopped being refreshed. It may still be measured, so don't call
     /// it paused: say that the card can't show it.
     var isOutdated: Bool {
-        state.accent(isStale: isStale) == .outdated
+        state.accent(isStale: expired) == .outdated
     }
 
     var isSlouching: Bool {
-        state.accent(isStale: isStale) == .orange
+        state.accent(isStale: expired) == .orange
     }
 
     var postureLabel: String {
@@ -40,7 +44,7 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
         switch state.posture {
         case .calibrating: return "Calibrating"
         case .upright: return "Sitting tall"
-        case .slouching: return "Sit tall"
+        case .slouching: return "Leaning forward"
         case .paused: return "Waiting for AirPods"
         case .backgroundOff: return "Tracking paused"
         case .needsSetup: return "Set upright"
@@ -50,9 +54,10 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
     var lockScreenSubtitle: String {
         if isOutdated { return "Open Sitwell to check posture" }
         switch state.posture {
-        case .calibrating: return "Hold upright for a moment"
-        case .upright: return "Great posture · keep it up"
-        case .slouching: return "Lift your head and lengthen"
+        case .calibrating, .upright, .slouching:
+            // SpringBoard may retain the last frame past staleDate.
+            guard let updated = state.updatedAt else { return "Open Sitwell to check posture" }
+            return "Last update " + updated.formatted(date: .omitted, time: .standard)
         case .paused: return "Open Sitwell if it stays"
         case .backgroundOff: return "Open Sitwell for Focus Sound"
         case .needsSetup: return "Open Sitwell to set posture"
@@ -60,7 +65,7 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
     }
 
     var statusColor: Color {
-        switch state.accent(isStale: isStale) {
+        switch state.accent(isStale: expired) {
         case .neutral: return calibratingOnDark
         case .green: return goodOnDark
         case .orange: return slouchOnDark
@@ -84,7 +89,7 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
     }
 
     var poseImageName: String {
-        state.livePoseImageName(isStale: isStale)
+        state.livePoseImageName(isStale: expired)
     }
 
     var uprightSummary: String {
@@ -92,10 +97,10 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
     }
 }
 
-/// A session timer that always stays on one line. `Text(_:style: .timer)` takes whatever
-/// width it is offered and wraps inside a narrow one, so a hidden template sizes it.
+/// Bound the system-driven count even when the app dies without a callback.
 private struct SessionTimer: View {
-    let start: Date
+    let context: ActivityViewContext<PostureActivityAttributes>
+    private var start: Date { context.attributes.sessionStart }
     let font: Font
 
     var body: some View {
@@ -106,7 +111,7 @@ private struct SessionTimer: View {
             .fixedSize()
             .hidden()
             .overlay(alignment: .trailing) {
-                Text(start, style: .timer)
+                Text(timerInterval: start...max(start, context.state.validUntil ?? start), countsDown: false)
                     .font(font)
                     .multilineTextAlignment(.trailing)
                     .lineLimit(1)
@@ -177,7 +182,7 @@ struct PostureSessionActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     if context.isActivelyTracking {
                         VStack(alignment: .trailing, spacing: 1) {
-                            SessionTimer(start: context.attributes.sessionStart,
+                            SessionTimer(context: context,
                                          font: .system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
                             Text("session")
                                 .font(.system(size: 10, weight: .medium, design: .rounded))
@@ -277,7 +282,7 @@ private struct LockScreenPostureView: View {
 
             VStack(alignment: .trailing, spacing: 3) {
                 if context.isActivelyTracking {
-                    SessionTimer(start: context.attributes.sessionStart,
+                    SessionTimer(context: context,
                                  font: .system(.headline, design: .rounded, weight: .bold).monospacedDigit())
                 } else if context.isNotMeasuring {
                     Text("Paused")

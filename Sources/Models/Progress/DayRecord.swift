@@ -172,7 +172,7 @@ struct DayRecord: Codable, Equatable {
     var uprightSummary: String {
         activeSeconds < 60
             ? "\(Int(good)) of \(Int(activeSeconds)) sec upright"
-            : "\(Int(good / 60)) of \(Int(activeSeconds / 60)) min upright"
+            : "\(Int((good / 60).rounded())) of \(Int((activeSeconds / 60).rounded())) min upright"
     }
 
     /// Goal for days saved without one, and for people who never changed it.

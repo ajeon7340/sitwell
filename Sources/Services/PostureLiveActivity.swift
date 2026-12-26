@@ -1,4 +1,5 @@
 import ActivityKit
+import Combine
 import Foundation
 import os
 import UIKit
@@ -132,14 +133,10 @@ final class PostureLiveActivity {
         /// How long to keep the Live Activity alive in `.paused` ("Waiting for AirPods")
         /// state after an unexpected disconnect before ending it.
         var disconnectGraceSeconds: TimeInterval = 30
-        /// How far ahead `staleDate` is set on every content update.
-        var staleInterval: TimeInterval = 300
-        /// Minimum interval between keep-alive refreshes when state hasn't changed.
-        var keepAliveInterval: TimeInterval = 120
-        /// Off screen both are short: if iOS stops taking our updates, the card turns
-        /// grey ("Open Sitwell") soon instead of keeping a posture colour that may be wrong.
-        var backgroundStaleInterval: TimeInterval = 90
-        var backgroundKeepAliveInterval: TimeInterval = 30
+        // Use the same window across scene transitions. A missed heartbeat
+        // still leaves time for the next update before the card expires.
+        var staleInterval: TimeInterval = 60
+        var keepAliveInterval: TimeInterval = 20
         /// How long a posture flip must remain stable before pushing to ActivityKit,
         /// preventing 15° threshold jitter from burning the update budget.
         var postureDebounceSeconds: TimeInterval = 1.5
@@ -160,6 +157,7 @@ final class PostureLiveActivity {
     private let now: () -> Date
     private let config: Configuration
 
+    private var terminationObserver: AnyCancellable?
     private var attributes: Attributes?
     private var activity: (any PostureActivityHandle)?
     private var lastSentState: State?
@@ -188,6 +186,8 @@ final class PostureLiveActivity {
         self.driver = driver ?? ActivityKitDriver()
         self.now = now
         self.config = configuration
+        terminationObserver = NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)
+            .sink { [weak self] _ in self?.end() }
     }
 
     private var isActivityAlive: Bool {
@@ -266,7 +266,7 @@ final class PostureLiveActivity {
             activity = created
             lastSentState = state
             lastSentAt = currentNow
-            nextRefresh = currentNow.addingTimeInterval(keepAliveInterval)
+            nextRefresh = currentNow.addingTimeInterval(config.keepAliveInterval)
             pendingPostureCandidate = nil
             lastError = nil
             nextRequestAttempt = .distantPast
@@ -361,14 +361,10 @@ final class PostureLiveActivity {
     }
 
     /// Send now even if nothing changed: leaving the screen is the last moment an update
-    /// is sure to land, and it has to carry the short background stale date.
+    /// is sure to land, and it has to renew the timer deadline.
     func refresh(_ state: State) {
         guard let activity, isActivityAlive else { return update(state) }
         sendPosture(state, to: activity, at: now())
-    }
-
-    private var keepAliveInterval: TimeInterval {
-        driver.isForegroundActive ? config.keepAliveInterval : config.backgroundKeepAliveInterval
     }
 
     private func sendPosture(_ state: State, to activity: any PostureActivityHandle, at currentNow: Date) {
@@ -428,7 +424,7 @@ final class PostureLiveActivity {
     private func sendImmediate(_ state: State, to activity: any PostureActivityHandle, at currentNow: Date) {
         lastSentState = state
         lastSentAt = currentNow
-        nextRefresh = currentNow.addingTimeInterval(keepAliveInterval)
+        nextRefresh = currentNow.addingTimeInterval(config.keepAliveInterval)
         pendingPostureCandidate = nil
         confirmAt = nil
         TrackingLog.note("live activity send \(state.posture.rawValue)")
@@ -445,8 +441,10 @@ final class PostureLiveActivity {
     private func content(_ state: State, at currentNow: Date) -> ActivityContent<State> {
         // Well past the keep-alive, so a healthy session never goes stale. Apple's
         // update budget is for push notifications, not updates sent by the app.
-        let interval = driver.isForegroundActive ? config.staleInterval : config.backgroundStaleInterval
-        return ActivityContent(state: state, staleDate: currentNow.addingTimeInterval(interval))
+        var snapshot = state
+        snapshot.updatedAt = currentNow
+        snapshot.validUntil = currentNow.addingTimeInterval(config.staleInterval)
+        return ActivityContent(state: snapshot, staleDate: snapshot.validUntil)
     }
 
     private func enqueue(_ operation: @escaping () async -> Void) {

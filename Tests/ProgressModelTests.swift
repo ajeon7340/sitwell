@@ -3,6 +3,17 @@ import XCTest
 
 final class DayRecordTests: XCTestCase {
 
+    func testCalendarRoundsBothMinutesButUsesSecondsForPercent() {
+        let record = DayRecord(good: 173, bad: 71)
+        XCTAssertEqual(record.uprightSummary, "3 of 4 min upright")
+        XCTAssertEqual(record.uprightPercent, 71)
+        XCTAssertEqual(DayRecord(good: 29.9, bad: 60).uprightSummary, "0 of 1 min upright")
+        XCTAssertEqual(DayRecord(good: 30, bad: 60).uprightSummary, "1 of 2 min upright")
+        XCTAssertEqual(DayRecord(good: 30, bad: 29).uprightSummary, "30 of 59 sec upright")
+        XCTAssertEqual(CalendarView.sessionDuration(173), "3m")
+        XCTAssertEqual(CalendarView.sessionDuration(3599), "1h 0m")
+    }
+
     func testNeutralWhenNoData() {
         XCTAssertEqual(DayRecord().kind, .neutral)
     }

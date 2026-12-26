@@ -674,6 +674,11 @@ struct CalendarView: View {
         return f.string(from: date)
     }
 
+    static func sessionDuration(_ seconds: Double) -> String {
+        guard seconds >= 60 else { return "\(Int(seconds))s" }
+        return duration((seconds / 60).rounded() * 60)
+    }
+
     /// Seconds → "Xh Ym" / "Ym" / "Zs", trimming empty leading units.
     static func duration(_ seconds: Double) -> String {
         let total = Int(seconds.rounded())
@@ -896,7 +901,7 @@ struct HeadMotionSessionCard: View {
     }
 
     private var durationLabel: String {
-        return "\(CalendarView.duration(session.trackedDuration)) tracked"
+        return "\(CalendarView.sessionDuration(session.trackedDuration)) tracked"
     }
 
     private func timeLabel(_ seconds: Double) -> String {

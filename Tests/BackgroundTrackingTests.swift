@@ -410,7 +410,7 @@ final class LeavingTheAppTests: XCTestCase {
         let state = PostureActivityAttributes.ContentState(posture: .upright, goodMinutes: 0)
         live.refresh(state)
         await live.flushPendingOperations()
-        XCTAssertEqual(driver.handle.staleDate, now.addingTimeInterval(90), "sent even though unchanged")
+        XCTAssertEqual(driver.handle.staleDate, now.addingTimeInterval(60), "sent even though unchanged")
         for second in 1...120 {
             now = Date(timeIntervalSince1970: Double(second))
             live.update(state)

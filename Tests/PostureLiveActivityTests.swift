@@ -1,4 +1,5 @@
 import ActivityKit
+import UIKit
 import XCTest
 @testable import Sitwell
 
@@ -202,7 +203,7 @@ final class PostureLiveActivityTests: XCTestCase {
 
         live.start(species: .turtle, initialPosture: .upright, goodMinutes: 0)
         let handle = driver.createdHandles[0]
-        XCTAssertEqual(driver.requestHistory[0].1.staleDate, now.addingTimeInterval(300))
+        XCTAssertEqual(driver.requestHistory[0].1.staleDate, now.addingTimeInterval(60))
 
         // Brief threshold jitter (slouch for 0.5s then back upright): must not push.
         now = now.addingTimeInterval(3)
@@ -221,20 +222,20 @@ final class PostureLiveActivityTests: XCTestCase {
         XCTAssertEqual(handle.updates.count, 1)
         XCTAssertEqual(handle.updates[0].state.posture, .slouching)
 
-        // Unchanged state at +30s and +90s must NOT force keep-alive updates.
-        now = now.addingTimeInterval(30)
+        // Unchanged state at +10s and +19s must NOT force keep-alive updates.
+        now = now.addingTimeInterval(10)
         live.update(.init(posture: .slouching, goodMinutes: 0, species: Species.turtle.rawValue))
-        now = now.addingTimeInterval(60)
+        now = now.addingTimeInterval(9)
         live.update(.init(posture: .slouching, goodMinutes: 0, species: Species.turtle.rawValue))
         await live.flushPendingOperations()
         XCTAssertEqual(handle.updates.count, 1)
 
-        // At +120s keep-alive interval: refreshes staleDate (+300s ahead).
-        now = now.addingTimeInterval(31)
+        // At +20s keep-alive interval: refreshes staleDate (+60s ahead).
+        now = now.addingTimeInterval(1)
         live.update(.init(posture: .slouching, goodMinutes: 0, species: Species.turtle.rawValue))
         await live.flushPendingOperations()
         XCTAssertEqual(handle.updates.count, 2)
-        XCTAssertEqual(handle.updates[1].staleDate, now.addingTimeInterval(300))
+        XCTAssertEqual(handle.updates[1].staleDate, now.addingTimeInterval(60))
     }
 
     @MainActor
@@ -297,6 +298,39 @@ final class PostureLiveActivityTests: XCTestCase {
                     "Missing widget live pose asset: \(name)"
                 )
             }
+        }
+    }
+
+    @MainActor
+    func testTerminationEndsActivityAndDiscardsQueuedUpdates() async {
+        let driver = FakeActivityDriver()
+        let live = PostureLiveActivity(driver: driver)
+        live.start(species: .turtle, initialPosture: .upright)
+        live.refresh(.init(posture: .slouching, goodMinutes: 1))
+        NotificationCenter.default.post(name: UIApplication.willTerminateNotification, object: nil)
+        await live.flushPendingOperations()
+        let handle = driver.createdHandles[0]
+        XCTAssertTrue(handle.updates.isEmpty)
+        XCTAssertEqual(handle.endCalls, [.immediate])
+        XCTAssertFalse(live.hasLiveActivity)
+    }
+
+    @MainActor
+    func testTimerDeadlineTracksEveryHeartbeatAcrossSceneChanges() async throws {
+        var now = Date(timeIntervalSince1970: 100)
+        let driver = FakeActivityDriver()
+        let live = PostureLiveActivity(driver: driver, now: { now })
+        live.start(species: .turtle, initialPosture: .upright)
+        let initial = driver.requestHistory[0].1
+        XCTAssertEqual(initial.state.validUntil, initial.staleDate)
+        for i in 1...360 {
+            driver.isForegroundActive = i % 6 < 2
+            now.addTimeInterval(20)
+            live.update(.init(posture: .upright, goodMinutes: 0))
+            await live.flushPendingOperations()
+            let content = try XCTUnwrap(driver.createdHandles[0].updates.last)
+            XCTAssertEqual(content.state.validUntil, now.addingTimeInterval(60))
+            XCTAssertEqual(content.state.validUntil, content.staleDate)
         }
     }
 }
