@@ -2,6 +2,21 @@ import SwiftUI
 import UIKit
 import AVKit
 
+/// Keep the turtle at its ad-free size, even while the banner loads or collapses.
+/// The dashboard scrolls within the remaining viewport.
+struct HomeHeroLayout: Equatable {
+    let availableHeight: CGFloat
+    let widthFraction: CGFloat
+    let heightFraction: CGFloat
+
+    init(species: Species, bannerVisible: Bool, fullHeight: CGFloat, remainingHeight: CGFloat) {
+        let compact = species != .turtle && bannerVisible
+        availableHeight = species == .turtle ? fullHeight : remainingHeight
+        widthFraction = compact ? 0.68 : 0.87
+        heightFraction = compact ? 0.70 : 0.91
+    }
+}
+
 /// Today: your turtle mirrors your posture live, followed by one compact dashboard.
 struct HomeView: View {
     @EnvironmentObject var store: AppStore
@@ -22,17 +37,22 @@ struct HomeView: View {
         NavigationStack {
             ZStack {
                 AppBackground()
-                VStack(spacing: 0) {
-                    if premium.allowsAds {
-                        TodayAdBanner()
-                    }
-                    GeometryReader { proxy in
-                        ScrollView {
-                            dashboardLayout(heroMinimumHeight: compactHeroHeight(for: proxy.size.height))
-                                .frame(minHeight: proxy.size.height, alignment: .top)
+                GeometryReader { screen in
+                    VStack(spacing: 0) {
+                        if premium.allowsAds {
+                            TodayAdBanner()
                         }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .scrollIndicators(.hidden)
+                        GeometryReader { proxy in
+                            let layout = HomeHeroLayout(
+                                species: store.look.species, bannerVisible: bannerVisible,
+                                fullHeight: screen.size.height, remainingHeight: proxy.size.height)
+                            ScrollView {
+                                dashboardLayout(layout)
+                                    .frame(minHeight: proxy.size.height, alignment: .top)
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
+                            .scrollIndicators(.hidden)
+                        }
                     }
                 }
             }
@@ -99,9 +119,9 @@ struct HomeView: View {
         return max(dynamicTypeSize.isAccessibilitySize ? 224 : 168, screenHeight - controls)
     }
 
-    private func dashboardLayout(heroMinimumHeight: CGFloat) -> some View {
+    private func dashboardLayout(_ layout: HomeHeroLayout) -> some View {
         VStack(spacing: 10) {
-            hero(minimumHeight: heroMinimumHeight)
+            hero(layout)
             if (store.settings.alertBanner || store.settings.sessionNotices),
                store.notificationsAuthorized != true {
                 alertsCard
@@ -220,7 +240,7 @@ struct HomeView: View {
 
     private static let heroPillInset: CGFloat = 6
 
-    private func hero(minimumHeight: CGFloat) -> some View {
+    private func hero(_ layout: HomeHeroLayout) -> some View {
         let heroBorderColor: Color = isSlouchingNow
             ? Theme.warn
             : (store.isTrackingSession && store.status == .good ? Theme.green.opacity(0.42) : Theme.hairline)
@@ -234,18 +254,15 @@ struct HomeView: View {
                        walking: store.companionIsWalking,
                        speaking: false,
                        characterVerticalOffset: 0,
-                       characterWidthFraction: bannerVisible ? 0.68 : 0.87,
-                       characterHeightFraction: bannerVisible ? 0.70 : 0.91,
+                       characterWidthFraction: layout.widthFraction,
+                       characterHeightFraction: layout.heightFraction,
                        topClearance: statusPillHeight + Self.heroPillInset + 2,
                        bottomClearance: namePillHeight + Self.heroPillInset + 2,
                        fillsContainer: true,
                        backgroundColor: companionTint.opacity(0.08))
             .equatable()
-            // Let the companion be the visual focus. The height is calculated from
-            // the available screen so normal iPhones feel full without pushing the
-            // live controls below the fold; short/accessibility layouts can scroll.
             .frame(maxWidth: .infinity)
-            .frame(height: minimumHeight)
+            .frame(height: compactHeroHeight(for: layout.availableHeight))
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 26, style: .continuous)

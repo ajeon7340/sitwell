@@ -129,6 +129,32 @@ final class CompanionTests: XCTestCase {
 /// Today's status and name labels sit above and below the companion.
 @MainActor
 final class CompanionPlacementTests: XCTestCase {
+    func testTurtleKeepsAdFreeLayoutThroughoutBannerTransitions() {
+        for height: CGFloat in [598, 714] {
+            let premium = HomeHeroLayout(species: .turtle, bannerVisible: false,
+                                         fullHeight: height, remainingHeight: height)
+            XCTAssertEqual(premium.availableHeight, height)
+            XCTAssertEqual(premium.widthFraction, 0.87)
+            XCTAssertEqual(premium.heightFraction, 0.91)
+            for visible in [true, false] {
+                for inset: CGFloat in [0, 45, 91, 110] {
+                    XCTAssertEqual(HomeHeroLayout(species: .turtle, bannerVisible: visible,
+                                                  fullHeight: height, remainingHeight: height - inset), premium)
+                }
+            }
+        }
+    }
+
+    func testOtherSpeciesStillCompactForAds() {
+        for species in [Species.fox, .otter] {
+            let layout = HomeHeroLayout(species: species, bannerVisible: true,
+                                        fullHeight: 714, remainingHeight: 623)
+            XCTAssertEqual(layout.availableHeight, 623)
+            XCTAssertEqual(layout.widthFraction, 0.68)
+            XCTAssertEqual(layout.heightFraction, 0.70)
+        }
+    }
+
     func testCompanionStaysBetweenTheLabelStrips() {
         for container in [168.0, 224, 240, 420] as [CGFloat] {
             for preferred in [90.0, container * 0.70, container * 0.91] as [CGFloat] {
