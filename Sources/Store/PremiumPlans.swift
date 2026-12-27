@@ -24,6 +24,8 @@ enum PremiumPlans {
         var text: String { "\(count) \(unit.rawValue)\(count == 1 ? "" : "s")" }
         /// "per year", "every 3 months".
         var perText: String { count == 1 ? "per \(unit.rawValue)" : "every \(text)" }
+        /// The period written after a price: "/year", " every 3 months".
+        var priceSuffix: String { count == 1 ? "/\(unit.rawValue)" : " every \(text)" }
     }
 
     /// One plan as the page shows it.
@@ -61,11 +63,30 @@ enum PremiumPlans {
         trial == nil ? "Subscribe for \(price) \(period.perText)" : "Start free trial"
     }
 
-    /// The small print under the button: what is billed, how often, and that it renews.
+    /// The one line under the button: the trial, what is billed, how often, and that it renews.
     static func terms(trial: Length?, price: String, period: Length) -> String {
-        let renewal = "Auto-renews unless cancelled at least 24 hours before the period ends."
-        guard let trial else { return "\(price) \(period.perText). \(renewal)" }
-        return "Free for \(trial.text), then \(price) \(period.perText). \(renewal)"
+        let billed = "\(price)\(period.priceSuffix) · Auto-renews"
+        guard let trial else { return billed }
+        return "\(trial.text) free, then \(billed)"
+    }
+
+    /// The same line for VoiceOver, without the slash and the dot.
+    static func spokenTerms(trial: Length?, price: String, period: Length) -> String {
+        let billed = "\(price) \(period.perText). Renews automatically."
+        guard let trial else { return billed }
+        return "\(trial.text) free, then \(billed)"
+    }
+
+    /// The full conditions behind the info button.
+    static func details(trial: Length?, price: String, period: Length) -> [String] {
+        let billed = "\(price) \(period.perText)"
+        return [
+            trial.map { "Free for \($0.text), then \(billed)." } ?? "\(billed).",
+            "Renews automatically until you cancel.",
+            "Cancel at least 24 hours before the \(trial == nil ? "period" : "trial or period") ends to avoid the next charge.",
+            "To cancel, open Settings, tap your name, then Subscriptions.",
+            "Payment is charged to your Apple Account.",
+        ]
     }
 
     /// The tag on a plan card. Only yearly is offered with a trial, so only it is tagged,

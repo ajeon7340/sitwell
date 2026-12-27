@@ -10,6 +10,7 @@ struct PremiumSheet: View {
     @State private var webDestination: InAppWebDestination?
     @State private var choice: String?
     @State private var showsManagement = false
+    @State private var showsDetails = false
 
     private var isLarge: Bool { typeSize.isAccessibilitySize }
 
@@ -63,6 +64,10 @@ struct PremiumSheet: View {
         .background(Theme.paper.ignoresSafeArea())
         .presentationDetents([.large])
         .task {
+            #if DEBUG
+            // SC_INFO=1 opens the subscription details, for screenshots.
+            if ProcessInfo.processInfo.environment["SC_INFO"] == "1" { showsDetails = true }
+            #endif
             if premium.products.isEmpty && !premium.isPremiumActive {
                 await premium.refresh()
             }
@@ -70,6 +75,12 @@ struct PremiumSheet: View {
         .manageSubscriptionsSheet(isPresented: $showsManagement)
         .sheet(item: $webDestination) { destination in
             InAppWebSheet(destination: destination)
+        }
+        .sheet(isPresented: $showsDetails) {
+            if let product = selected {
+                SubscriptionDetailsSheet(lines: PremiumPlans.details(
+                    trial: product.trial, price: product.displayPrice, period: product.period))
+            }
         }
         .alert("Premium", isPresented: Binding(
             get: { premium.message != nil },
@@ -365,7 +376,7 @@ struct PremiumSheet: View {
     }
 
     private var actions: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 0) {
             if premium.isPremiumActive {
                 primaryButton("Manage subscription") { showsManagement = true }
             } else if let product = selected {
@@ -375,15 +386,37 @@ struct PremiumSheet: View {
                               busy: premium.isBusy) {
                     Task { await premium.purchase(productID: product.id) }
                 }
-                Text(PremiumPlans.terms(trial: trial, price: product.displayPrice, period: period))
-                    .font(Theme.rounded(.caption))
-                    .foregroundStyle(Theme.subText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                termsLine(product)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
             }
             footer
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// One quiet line. A long local price gets a slightly smaller size before it may wrap.
+    private func termsLine(_ product: PremiumPlans.Offer) -> some View {
+        let text = PremiumPlans.terms(trial: product.trial, price: product.displayPrice,
+                                      period: product.period)
+        let wrapped = Text(text)
+            .font(Theme.rounded(.caption))
+            .fixedSize(horizontal: false, vertical: true)
+        return Group {
+            if isLarge {
+                wrapped
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    Text(text).font(Theme.rounded(.caption)).lineLimit(1)
+                    Text(text).font(Theme.rounded(.caption2)).lineLimit(1)
+                    wrapped
+                }
+            }
+        }
+        .foregroundStyle(Theme.subText)
+        .multilineTextAlignment(.center)
+        .accessibilityLabel(PremiumPlans.spokenTerms(trial: product.trial, price: product.displayPrice,
+                                                     period: product.period))
     }
 
     private func primaryButton(_ title: String, busy: Bool = false, action: @escaping () -> Void) -> some View {
@@ -400,47 +433,136 @@ struct PremiumSheet: View {
         .disabled(busy)
     }
 
-    /// One row when it fits; otherwise Restore gets its own line above the legal links.
+    /// One row when it fits; larger type breaks it into two rows, then a column.
     private var footer: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 20) {
-                restoreButton
-                legalLinks
+            // Spacing comes from the words themselves, so every dot sits midway.
+            HStack(spacing: 9) {
+                if !premium.isPremiumActive {
+                    restoreButton
+                    separator
+                }
+                termsButton
+                separator
+                privacyButton
+                if showsInfoButton {
+                    separator
+                    infoButton
+                }
+            }
+            VStack(spacing: 0) {
+                HStack(spacing: 20) {
+                    restoreButton
+                    infoButton
+                }
+                HStack(spacing: 20) {
+                    termsButton
+                    privacyButton
+                }
             }
             VStack(spacing: 0) {
                 restoreButton
-                HStack(spacing: 20) { legalLinks }
-            }
-            VStack(spacing: 0) {
-                restoreButton
-                legalLinks
+                termsButton
+                privacyButton
+                infoButton
             }
         }
         .font(Theme.rounded(.footnote, .semibold))
         .foregroundStyle(Theme.subText)
     }
 
+    private var separator: some View {
+        Text("·").accessibilityHidden(true)
+    }
+
+    /// Details describe the plan that can be bought, so there is none without one.
+    private var showsInfoButton: Bool { !premium.isPremiumActive && selected != nil }
+
     @ViewBuilder private var restoreButton: some View {
         if !premium.isPremiumActive {
-            footerButton("Restore purchases") { Task { await premium.restore() } }
+            footerButton("Restore", spoken: "Restore purchases") { Task { await premium.restore() } }
                 .disabled(premium.isLoading)
         }
     }
 
-    @ViewBuilder private var legalLinks: some View {
-        footerButton("Terms of Use") {
+    private var termsButton: some View {
+        footerButton("Terms", spoken: "Terms of Use") {
             webDestination = InAppWebDestination(title: "Terms of Use", url: AppLinks.terms)
         }
-        footerButton("Privacy Policy") {
+    }
+
+    private var privacyButton: some View {
+        footerButton("Privacy", spoken: "Privacy Policy") {
             webDestination = InAppWebDestination(title: "Privacy Policy", url: AppLinks.privacy)
         }
     }
 
-    private func footerButton(_ title: String, action: @escaping () -> Void) -> some View {
+    @ViewBuilder private var infoButton: some View {
+        if showsInfoButton {
+            Button { showsDetails = true } label: {
+                Image(systemName: "info.circle")
+                    .font(.body.weight(.semibold))
+                    .tapArea(extending: 14)
+            }
+            .accessibilityLabel("Subscription details")
+        }
+    }
+
+    private func footerButton(_ title: String, spoken: String,
+                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .frame(minWidth: Theme.controlSize, minHeight: Theme.controlSize)
-                .contentShape(Rectangle())
+                .fixedSize()
+                .tapArea(extending: 6)
         }
+        .accessibilityLabel(spoken)
+    }
+}
+
+private extension View {
+    /// A 44 pt tall target that reaches `side` points past each edge without taking up
+    /// that room. The footer's gaps are wide enough that neighbors never overlap.
+    func tapArea(extending side: CGFloat) -> some View {
+        frame(minHeight: Theme.controlSize)
+            .padding(.horizontal, side)
+            .contentShape(Rectangle())
+            .padding(.horizontal, -side)
+    }
+}
+
+/// The full subscription conditions, as tall as their text.
+private struct SubscriptionDetailsSheet: View {
+    let lines: [String]
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var height: CGFloat = 320
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Subscription details")
+                    .font(Theme.rounded(.headline, .bold))
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(lines, id: \.self) { line in
+                    Text(line)
+                        .font(Theme.rounded(.subheadline))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button("Done") { dismiss() }
+                    .buttonStyle(QuietButtonStyle())
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.top, 28)
+            .padding(.bottom, 12)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .foregroundStyle(Theme.ink)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height)])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Theme.paper)
     }
 }
