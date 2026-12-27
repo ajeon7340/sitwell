@@ -14,6 +14,18 @@ final class DayRecordTests: XCTestCase {
         XCTAssertEqual(CalendarView.sessionDuration(3599), "1h 0m")
     }
 
+    @MainActor
+    func testTodayKeepsSecondsPastAMinute() {
+        XCTAssertEqual(HomeView.liveDuration(0), "0s")
+        XCTAssertEqual(HomeView.liveDuration(59), "59s")
+        XCTAssertEqual(HomeView.liveDuration(60), "1m 00s")
+        XCTAssertEqual(HomeView.liveDuration(83), "1m 23s")
+        XCTAssertEqual(HomeView.liveDuration(3599), "59m 59s")
+        XCTAssertEqual(HomeView.liveDuration(3600), "1h 00m 00s")
+        XCTAssertEqual(HomeView.liveDuration(45_296), "12h 34m 56s")
+        XCTAssertEqual(HomeView.liveDuration(-1), "0s")
+    }
+
     func testNeutralWhenNoData() {
         XCTAssertEqual(DayRecord().kind, .neutral)
     }

@@ -40,11 +40,11 @@ final class PremiumPlansTests: XCTestCase {
     }
 
     func testTrialWordingNamesLengthPriceAndRenewal() {
-        XCTAssertEqual(PremiumPlans.terms(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)),
-                       "1 month free, then $20.00/year · Auto-renews")
-        XCTAssertEqual(PremiumPlans.spokenTerms(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)),
-                       "1 month free, then $20.00 per year. Renews automatically.")
-        XCTAssertEqual(PremiumPlans.buttonTitle(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)),
+        XCTAssertEqual(PremiumPlans.terms(trial: Length(.week, 2), price: "$20.00", period: Length(.year, 1)),
+                       "2 weeks free, then $20.00/year · Auto-renews")
+        XCTAssertEqual(PremiumPlans.spokenTerms(trial: Length(.week, 2), price: "$20.00", period: Length(.year, 1)),
+                       "2 weeks free, then $20.00 per year. Renews automatically.")
+        XCTAssertEqual(PremiumPlans.buttonTitle(trial: Length(.week, 2), price: "$20.00", period: Length(.year, 1)),
                        "Start free trial")
     }
 
@@ -72,8 +72,8 @@ final class PremiumPlansTests: XCTestCase {
     }
 
     func testDetailsNameTrialPriceRenewalCancellationAndAccount() {
-        XCTAssertEqual(PremiumPlans.details(trial: Length(.month, 1), price: "$20.00", period: Length(.year, 1)), [
-            "Free for 1 month, then $20.00 per year.",
+        XCTAssertEqual(PremiumPlans.details(trial: Length(.week, 2), price: "$20.00", period: Length(.year, 1)), [
+            "Free for 2 weeks, then $20.00 per year.",
             "Renews automatically until you cancel.",
             "Cancel at least 24 hours before the trial or period ends to avoid the next charge.",
             "To cancel, open Settings, tap your name, then Subscriptions.",
@@ -97,12 +97,12 @@ final class PremiumPlansTests: XCTestCase {
                     period: Length(.month, 1), trial: trial), yearlyID: "y")
             }
         }
-        let month = Length(.month, 1), weeks = Length(.week, 2)
-        XCTAssertEqual(tags(yearly: month, monthly: nil), ["Free trial", nil])
+        let yearlyTrial = Length(.week, 2), weeks = Length(.week, 2)
+        XCTAssertEqual(tags(yearly: yearlyTrial, monthly: nil), ["Free trial", nil])
         // Not offered, or this account already used it.
         XCTAssertEqual(tags(yearly: nil, monthly: nil), [nil, nil])
         // The store has not caught up with the monthly offer's removal.
-        XCTAssertEqual(tags(yearly: month, monthly: weeks), ["Free trial", nil])
+        XCTAssertEqual(tags(yearly: yearlyTrial, monthly: weeks), ["Free trial", nil])
         XCTAssertEqual(tags(yearly: nil, monthly: weeks), [nil, nil])
     }
 }

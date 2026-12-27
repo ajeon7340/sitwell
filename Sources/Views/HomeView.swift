@@ -447,8 +447,8 @@ struct HomeView: View {
                 ? AnyLayout(VStackLayout(spacing: 8))
                 : AnyLayout(HStackLayout(spacing: 6))
             statsLayout {
-                postureStat(CalendarView.duration(goodSeconds), "Upright", Theme.leafInk)
-                postureStat(CalendarView.duration(slouchSeconds), "Leaning", Theme.warnEdge)
+                postureStat(Self.liveDuration(goodSeconds), "Upright", Theme.leafInk)
+                postureStat(Self.liveDuration(slouchSeconds), "Leaning", Theme.warnEdge)
                 postureStat(trackedSeconds > 0 ? "\(goodPercent)%" : "–", "Upright %", Theme.ink)
             }
             .padding(.vertical, 2)
@@ -550,6 +550,16 @@ struct HomeView: View {
             (reached ? "\(goal) minute goal reached" : "\(minutes) of \(goal) minutes")
             + (streak > 0 ? ", \(streak)-day streak" : "")
         )
+    }
+
+    /// "45s", "1m 05s", "1h 02m 05s". Today counts live, so seconds never drop off,
+    /// and the lower units are padded so the text keeps its width as they tick.
+    static func liveDuration(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds.rounded()))
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        if h > 0 { return String(format: "%dh %02dm %02ds", h, m, s) }
+        if m > 0 { return String(format: "%dm %02ds", m, s) }
+        return "\(s)s"
     }
 
     private func postureStat(_ value: String, _ label: String, _ tint: Color) -> some View {
