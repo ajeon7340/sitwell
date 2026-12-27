@@ -1,0 +1,5 @@
+*.p8
+.dev.vars*
+.env*
+.wrangler/
+node_modules/

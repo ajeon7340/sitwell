@@ -48,6 +48,7 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
         case .paused: return "Waiting for AirPods"
         case .backgroundOff: return "Tracking paused"
         case .needsSetup: return "Set upright"
+        case .inBackground: return "Tracking in background"
         }
     }
 
@@ -61,6 +62,7 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
         case .paused: return "Open Sitwell if it stays"
         case .backgroundOff: return "Open Sitwell for Focus Sound"
         case .needsSetup: return "Open Sitwell to set posture"
+        case .inBackground: return "Open Sitwell to see posture"
         }
     }
 
@@ -85,11 +87,17 @@ private extension ActivityViewContext where Attributes == PostureActivityAttribu
         case .upright: return "checkmark.circle.fill"
         case .slouching: return "exclamationmark.triangle.fill"
         case .paused, .backgroundOff: return "pause.circle.fill"
+        case .inBackground: return "waveform"
         }
     }
 
     var poseImageName: String {
         state.livePoseImageName(isStale: expired)
+    }
+
+    /// Minutes stop moving on a card that can't be updated, so it shows none.
+    var showsUprightSummary: Bool {
+        state.posture != .inBackground
     }
 
     var uprightSummary: String {
@@ -197,10 +205,12 @@ struct PostureSessionActivityWidget: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     HStack(spacing: 8) {
-                        Label(context.uprightSummary, systemImage: "figure.stand")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(context.statusColor)
-                            .lineLimit(1)
+                        if context.showsUprightSummary {
+                            Label(context.uprightSummary, systemImage: "figure.stand")
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .foregroundStyle(context.statusColor)
+                                .lineLimit(1)
+                        }
                         Spacer(minLength: 6)
                         if context.isSlouching {
                             Text("Straighten up")
@@ -292,7 +302,7 @@ private struct LockScreenPostureView: View {
                         .fixedSize()
                 }
                 // Paused cards need the width for what to do about it.
-                if context.isActivelyTracking {
+                if context.isActivelyTracking && context.showsUprightSummary {
                     Text(context.uprightSummary)
                         .font(.system(.caption2, design: .rounded, weight: .semibold))
                         .foregroundStyle(context.statusColor)

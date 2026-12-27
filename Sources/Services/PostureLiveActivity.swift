@@ -16,7 +16,10 @@ protocol PostureActivityHandle: AnyObject {
     var lifecycleState: LiveActivityLifecycleState { get }
     /// What ActivityKit currently holds, to notice an update that never took.
     var displayedState: PostureActivityAttributes.ContentState? { get }
-    func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>) async
+    /// `timestamp` orders this update against pushes (iOS 17.2 and later).
+    func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>, timestamp: Date) async
+    /// Reports the activity's push token, now and whenever it rotates, as lowercase hex.
+    func observePushToken(_ onToken: @escaping @MainActor (String) -> Void)
     func end(dismissalPolicy: ActivityUIDismissalPolicy) async
 }
 
@@ -27,7 +30,8 @@ protocol PostureActivityDriver {
     func existingActivities() -> [any PostureActivityHandle]
     func request(
         attributes: PostureActivityAttributes,
-        content: ActivityContent<PostureActivityAttributes.ContentState>
+        content: ActivityContent<PostureActivityAttributes.ContentState>,
+        wantsPushToken: Bool
     ) throws -> any PostureActivityHandle
 }
 
@@ -51,14 +55,30 @@ private final class ActivityKitHandle: PostureActivityHandle {
 
     var displayedState: PostureActivityAttributes.ContentState? { activity.content.state }
 
-    func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>) async {
+    private var tokenTask: Task<Void, Never>?
+
+    func observePushToken(_ onToken: @escaping @MainActor (String) -> Void) {
+        tokenTask?.cancel()
+        tokenTask = Task { [activity] in
+            for await data in activity.pushTokenUpdates {
+                TrackingLog.note("push token received")
+                onToken(data.map { String(format: "%02x", $0) }.joined())
+            }
+        }
+    }
+
+    func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>, timestamp: Date) async {
         // The last update before a suspension ("paused") has to get through.
         var task = UIBackgroundTaskIdentifier.invalid
         task = UIApplication.shared.beginBackgroundTask(withName: "posture-live-activity") {
             UIApplication.shared.endBackgroundTask(task)
             task = .invalid
         }
-        await activity.update(content)
+        if #available(iOS 17.2, *) {
+            await activity.update(content, alertConfiguration: nil, timestamp: timestamp)
+        } else {
+            await activity.update(content)
+        }
         logResult(of: content.state, hadTask: task != .invalid)
         if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
     }
@@ -86,6 +106,7 @@ private final class ActivityKitHandle: PostureActivityHandle {
 
     func end(dismissalPolicy: ActivityUIDismissalPolicy) async {
         TrackingLog.note("activity end state=\(activity.activityState)")
+        tokenTask?.cancel()
         await activity.end(nil, dismissalPolicy: dismissalPolicy)
     }
 }
@@ -106,8 +127,18 @@ private struct ActivityKitDriver: PostureActivityDriver {
 
     func request(
         attributes: PostureActivityAttributes,
-        content: ActivityContent<PostureActivityAttributes.ContentState>
+        content: ActivityContent<PostureActivityAttributes.ContentState>,
+        wantsPushToken: Bool
     ) throws -> any PostureActivityHandle {
+        if wantsPushToken {
+            do {
+                return ActivityKitHandle(activity: try Activity.request(
+                    attributes: attributes, content: content, pushType: .token))
+            } catch {
+                // A card without pushes is still better than none.
+                TrackingLog.note("push activity request failed \((error as NSError).code)")
+            }
+        }
         let activity = try Activity.request(attributes: attributes, content: content)
         return ActivityKitHandle(activity: activity)
     }
@@ -124,6 +155,9 @@ private struct ActivityKitDriver: PostureActivityDriver {
 ///   Live Activity (since iOS blocks `Activity.request` from the background).
 /// - Debounces rapid posture boundary flips and stretches keep-alive refreshes to stay
 ///   safely within ActivityKit's background update budget.
+/// - Off screen, sends changes to the push relay too (`LiveActivityPushSender`), since
+///   iOS may refuse local updates from an app that only plays audio. Without a working
+///   push route the card says "Tracking in background" instead of keeping a colour.
 @MainActor
 final class PostureLiveActivity {
     typealias Attributes = PostureActivityAttributes
@@ -137,6 +171,8 @@ final class PostureLiveActivity {
         // still leaves time for the next update before the card expires.
         var staleInterval: TimeInterval = 60
         var keepAliveInterval: TimeInterval = 20
+        /// Deadline off screen. See `LiveActivityPushSender.Limits.deadline`.
+        var backgroundStaleInterval: TimeInterval = 600
         /// How long a posture flip must remain stable before pushing to ActivityKit,
         /// preventing 15° threshold jitter from burning the update budget.
         var postureDebounceSeconds: TimeInterval = 1.5
@@ -167,10 +203,16 @@ final class PostureLiveActivity {
     private var pendingPostureCandidate: (posture: State.Posture, since: Date, revertedAt: Date?)?
     private var confirmAt: Date?
     /// Only the newest content waits for ActivityKit; older ones are never replayed.
-    private var unsentContent: ActivityContent<State>?
+    private var unsentContent: (content: ActivityContent<State>, timestamp: Date)?
     private var disconnectGraceDeadline: Date?
     private var loggedActivitiesDisabled = false
     private var pendingUpdate: Task<Void, Never>?
+    private let timeline: LiveActivityTimeline
+    private let pusher: any LiveActivityPushing
+    /// Set from the moment the app starts to leave, before iOS reports it as inactive.
+    private var isLeaving = false
+    /// What the last local update put on the card.
+    private var lastLocal: (posture: State.Posture, pushed: Bool)?
 
     /// Most recent `Activity.request` failure or authorization issue, for diagnostics.
     private(set) var lastError: String?
@@ -181,8 +223,16 @@ final class PostureLiveActivity {
     init(
         driver: (any PostureActivityDriver)? = nil,
         now: @escaping () -> Date = Date.init,
-        configuration: Configuration = Configuration()
+        configuration: Configuration = Configuration(),
+        pusher: (any LiveActivityPushing)? = nil
     ) {
+        let timeline = LiveActivityTimeline(now: now)
+        self.timeline = timeline
+        self.pusher = pusher ?? LiveActivityPushSender(
+            // Test doubles of the driver never talk to a real relay.
+            endpoint: driver == nil ? .fromBundle() : nil,
+            timeline: timeline,
+            frequentPushesEnabled: { ActivityAuthorizationInfo().frequentPushesEnabled })
         self.driver = driver ?? ActivityKitDriver()
         self.now = now
         self.config = configuration
@@ -243,6 +293,7 @@ final class PostureLiveActivity {
             Self.logger.info("Clearing inactive posture Live Activity (state: \(String(describing: existing.lifecycleState), privacy: .public))")
             self.activity = nil
             self.lastSentState = nil
+            pusher.setToken(nil)
         }
 
         guard let attributes, activity == nil else { return }
@@ -262,8 +313,22 @@ final class PostureLiveActivity {
         guard currentNow >= nextRequestAttempt else { return }
 
         do {
-            let created = try driver.request(attributes: attributes, content: content(state, at: currentNow))
+            let shown = localState(state)
+            pusher.setToken(nil)
+            let created = try driver.request(attributes: attributes, content: content(shown, at: currentNow),
+                                             wantsPushToken: pusher.isConfigured)
             activity = created
+            lastLocal = (shown.posture, false)
+            if pusher.isConfigured {
+                created.observePushToken { [weak self, weak created] token in
+                    guard let self, let created, self.activity === created,
+                          let state = self.lastSentState else { return }
+                    // Tried at once, even in the foreground, so the route is proven
+                    // before the app has to rely on it.
+                    self.pusher.setToken(token)
+                    self.pusher.offer(state, leaving: true)
+                }
+            }
             lastSentState = state
             lastSentAt = currentNow
             nextRefresh = currentNow.addingTimeInterval(config.keepAliveInterval)
@@ -277,8 +342,35 @@ final class PostureLiveActivity {
         }
     }
 
+    private var isForeground: Bool { !isLeaving && driver.isForegroundActive }
+
+    /// Off screen with no working push route, a posture shown now could never be
+    /// corrected, so the card only says that tracking goes on.
+    private func localState(_ state: State) -> State {
+        guard !isForeground, !pusher.isAvailable else { return state }
+        switch state.posture {
+        case .calibrating, .upright, .slouching:
+            var neutral = state
+            neutral.posture = .inBackground
+            return neutral
+        case .paused, .backgroundOff, .needsSetup, .inBackground:
+            return state
+        }
+    }
+
+    /// The app is leaving the screen: the last moment a local update is sure to land.
+    func leaveForeground(_ state: State) {
+        isLeaving = true
+        refresh(state)
+    }
+
+    func enterForeground() {
+        isLeaving = false
+    }
+
     func update(_ state: State) {
         let currentNow = now()
+        defer { pusher.tick() }
 
         if attributes != nil, !isActivityAlive {
             ensureRunning(with: state)
@@ -349,13 +441,19 @@ final class PostureLiveActivity {
             }
         }
 
+        // The route came or went, or the app is back: what the card should hold changed
+        // although the posture did not.
+        let cardOutdated = lastLocal.map {
+            $0.posture != localState(state).posture || ($0.pushed && isForeground)
+        } == true
+
         let confirmDue = !driver.isForegroundActive && confirmAt.map { currentNow >= $0 } == true
         let displayBehind = !driver.isForegroundActive
-            && activity.displayedState.map { $0.posture != previous.posture } == true
+            && activity.displayedState.map { $0.posture != lastLocal?.posture } == true
             && currentNow.timeIntervalSince(lastSentAt) >= config.confirmAfterSeconds
 
         if state.goodMinutes != previous.goodMinutes || currentNow >= nextRefresh
-            || confirmDue || displayBehind {
+            || confirmDue || displayBehind || cardOutdated {
             sendImmediate(state, to: activity, at: currentNow)
         }
     }
@@ -364,11 +462,12 @@ final class PostureLiveActivity {
     /// is sure to land, and it has to renew the timer deadline.
     func refresh(_ state: State) {
         guard let activity, isActivityAlive else { return update(state) }
-        sendPosture(state, to: activity, at: now())
+        sendPosture(state, to: activity, at: now(), leaving: true)
     }
 
-    private func sendPosture(_ state: State, to activity: any PostureActivityHandle, at currentNow: Date) {
-        sendImmediate(state, to: activity, at: currentNow)
+    private func sendPosture(_ state: State, to activity: any PostureActivityHandle, at currentNow: Date,
+                             leaving: Bool = false) {
+        sendImmediate(state, to: activity, at: currentNow, leaving: leaving)
         confirmAt = currentNow.addingTimeInterval(config.confirmAfterSeconds)
     }
 
@@ -400,10 +499,20 @@ final class PostureLiveActivity {
         }
         if now() >= deadline {
             end()
+        } else {
+            pusher.tick()
         }
     }
 
     func end() {
+        // The local end below may be refused off screen, like any update.
+        if activity != nil, !isForeground, var final = lastSentState {
+            final.posture = .paused
+            pusher.end(final)
+        } else {
+            pusher.setToken(nil)
+        }
+        lastLocal = nil
         attributes = nil
         lastSentState = nil
         pendingPostureCandidate = nil
@@ -419,31 +528,45 @@ final class PostureLiveActivity {
     /// Wait for any queued async ActivityKit operations to settle (used by tests).
     func flushPendingOperations() async {
         await pendingUpdate?.value
+        await pusher.flush()
     }
 
-    private func sendImmediate(_ state: State, to activity: any PostureActivityHandle, at currentNow: Date) {
+    private func sendImmediate(_ state: State, to activity: any PostureActivityHandle, at currentNow: Date,
+                               leaving: Bool = false) {
         lastSentState = state
         lastSentAt = currentNow
         nextRefresh = currentNow.addingTimeInterval(config.keepAliveInterval)
         pendingPostureCandidate = nil
         confirmAt = nil
-        TrackingLog.note("live activity send \(state.posture.rawValue)")
+        let shown = localState(state)
+        let pushed = !isForeground && pusher.isAvailable
+        lastLocal = (shown.posture, pushed)
+        TrackingLog.note("live activity send \(state.posture.rawValue) local=\(shown.posture.rawValue) push=\(pushed)")
         let alreadyQueued = unsentContent != nil
-        unsentContent = content(state, at: currentNow)
+        unsentContent = (content(shown, at: currentNow), timeline.localStamp())
+        if isForeground {
+            pusher.shownLocally(state)
+        } else {
+            pusher.offer(state, leaving: leaving)
+        }
         guard !alreadyQueued else { return }
         enqueue { [weak self] in
             guard let next = self?.unsentContent else { return }
             self?.unsentContent = nil
-            await activity.update(next)
+            await activity.update(next.content, timestamp: next.timestamp)
         }
     }
 
     private func content(_ state: State, at currentNow: Date) -> ActivityContent<State> {
         // Well past the keep-alive, so a healthy session never goes stale. Apple's
         // update budget is for push notifications, not updates sent by the app.
+        // Off screen the app cannot count on renewing the card every 20 s, so it lasts
+        // until well after the next push heartbeat. The neutral card uses the same.
+        let long = !isForeground && (pusher.isAvailable || state.posture == .inBackground)
         var snapshot = state
         snapshot.updatedAt = currentNow
-        snapshot.validUntil = currentNow.addingTimeInterval(config.staleInterval)
+        snapshot.validUntil = currentNow.addingTimeInterval(
+            long ? config.backgroundStaleInterval : config.staleInterval)
         return ActivityContent(state: snapshot, staleDate: snapshot.validUntil)
     }
 

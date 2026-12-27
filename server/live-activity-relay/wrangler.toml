@@ -1,0 +1,23 @@
+name = "sitwell-live-activity-relay"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+# Keep this off: traces would record the APNs URL, which contains the push token.
+[observability]
+enabled = false
+
+[[ratelimits]]
+name = "IP_LIMIT"
+namespace_id = "7301"
+  [ratelimits.simple]
+  limit = 300
+  period = 60
+
+[[ratelimits]]
+name = "TOKEN_LIMIT"
+namespace_id = "7302"
+  [ratelimits.simple]
+  limit = 12
+  period = 60

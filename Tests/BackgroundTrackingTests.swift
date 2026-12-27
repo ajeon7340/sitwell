@@ -12,7 +12,9 @@ private final class Handle: PostureActivityHandle {
     private(set) var sent: [PostureActivityAttributes.ContentState.Posture] = []
     private(set) var staleDate: Date?
 
-    func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>) async {
+    func observePushToken(_ onToken: @escaping @MainActor (String) -> Void) {}
+
+    func update(_ content: ActivityContent<PostureActivityAttributes.ContentState>, timestamp: Date) async {
         sent.append(content.state.posture)
         staleDate = content.staleDate
         if drops > 0 { drops -= 1 } else { displayedState = content.state }
@@ -28,10 +30,24 @@ private final class Driver: PostureActivityDriver {
     let handle = Handle()
     func existingActivities() -> [any PostureActivityHandle] { [] }
     func request(attributes: PostureActivityAttributes,
-                 content: ActivityContent<PostureActivityAttributes.ContentState>) throws -> any PostureActivityHandle {
+                 content: ActivityContent<PostureActivityAttributes.ContentState>,
+                 wantsPushToken: Bool) throws -> any PostureActivityHandle {
         handle.displayedState = content.state
         return handle
     }
+}
+
+/// A push route that works, so the card keeps showing posture off screen.
+@MainActor
+private final class WorkingRoute: LiveActivityPushing {
+    let isAvailable = true
+    let isConfigured = true
+    func setToken(_ token: String?) {}
+    func offer(_ state: PostureActivityAttributes.ContentState, leaving: Bool) {}
+    func tick() {}
+    func shownLocally(_ state: PostureActivityAttributes.ContentState) {}
+    func end(_ state: PostureActivityAttributes.ContentState) {}
+    func flush() async {}
 }
 
 final class BackgroundTrackingTests: XCTestCase {
@@ -47,7 +63,7 @@ final class BackgroundTrackingTests: XCTestCase {
                      posture: @escaping (Double) -> State.Posture) async -> (Handle, [(Double, State.Posture)]) {
         var now = Date(timeIntervalSince1970: 0)
         let driver = Driver()
-        let live = PostureLiveActivity(driver: driver, now: { now })
+        let live = PostureLiveActivity(driver: driver, now: { now }, pusher: WorkingRoute())
         live.start(species: .turtle, initialPosture: .upright)
         driver.isForegroundActive = false
         driver.handle.drops = drops
@@ -103,7 +119,7 @@ final class BackgroundTrackingTests: XCTestCase {
     func testLeavingWithoutFocusSoundIsShownImmediately() async {
         var now = Date(timeIntervalSince1970: 0)
         let driver = Driver()
-        let live = PostureLiveActivity(driver: driver, now: { now })
+        let live = PostureLiveActivity(driver: driver, now: { now }, pusher: WorkingRoute())
         live.start(species: .turtle, initialPosture: .upright)
         driver.isForegroundActive = false
         now = now.addingTimeInterval(0.1)
@@ -401,21 +417,21 @@ final class LeavingTheAppTests: XCTestCase {
 
     // MARK: The card in the background
 
-    func testInTheBackgroundTheCardExpiresSoonAndIsRefreshedInTime() async {
+    func testInTheBackgroundTheCardGetsTheLongerDeadlineAndKeepsBeingRefreshed() async {
         var now = Date(timeIntervalSince1970: 0)
         let driver = Driver()
-        let live = PostureLiveActivity(driver: driver, now: { now })
+        let live = PostureLiveActivity(driver: driver, now: { now }, pusher: WorkingRoute())
         live.start(species: .turtle, initialPosture: .upright)
         driver.isForegroundActive = false
         let state = PostureActivityAttributes.ContentState(posture: .upright, goodMinutes: 0)
         live.refresh(state)
         await live.flushPendingOperations()
-        XCTAssertEqual(driver.handle.staleDate, now.addingTimeInterval(60), "sent even though unchanged")
+        XCTAssertEqual(driver.handle.staleDate, now.addingTimeInterval(600), "sent even though unchanged")
         for second in 1...120 {
             now = Date(timeIntervalSince1970: Double(second))
             live.update(state)
             await live.flushPendingOperations()
-            XCTAssertGreaterThan(driver.handle.staleDate ?? .distantPast, now.addingTimeInterval(30))
+            XCTAssertGreaterThan(driver.handle.staleDate ?? .distantPast, now.addingTimeInterval(500))
         }
     }
 }

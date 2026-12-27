@@ -1,0 +1,14 @@
+{
+  "aps": {
+    "timestamp": 1800000000,
+    "event": "update",
+    "content-state": {
+      "posture": "slouching",
+      "goodMinutes": 7,
+      "species": "fox",
+      "updatedAt": 821692800,
+      "validUntil": 821693400
+    },
+    "stale-date": 1800000600
+  }
+}
