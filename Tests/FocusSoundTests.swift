@@ -246,6 +246,97 @@ final class FocusSoundTests: XCTestCase {
         20 * log10(gain / reference)
     }
 
+    @MainActor
+    private func post(_ name: Notification.Name, _ info: [AnyHashable: Any]) async throws {
+        NotificationCenter.default.post(name: name, object: nil, userInfo: info)
+        try await Task.sleep(for: .milliseconds(100))
+    }
+
+    @MainActor
+    private func changeRoute(_ reason: AVAudioSession.RouteChangeReason) async throws {
+        try await post(AVAudioSession.routeChangeNotification,
+                       [AVAudioSessionRouteChangeReasonKey: NSNumber(value: reason.rawValue)])
+    }
+
+    @MainActor
+    func testSoundComesBackWithTheSameHeadphonesOnly() async throws {
+        var outputs: Set<String> = ["airpods"]
+        let engine = FocusSoundEngine(isOtherAudioPlaying: { false }, currentOutputs: { outputs })
+        defer { engine.stop() }
+        engine.start(kind: .brownNoise, volume: 0.5, mixWithOthers: true)
+        try XCTSkipUnless(engine.isPlaying, "no audio on this machine")
+
+        outputs = ["speaker"]
+        try await changeRoute(.oldDeviceUnavailable)
+        XCTAssertFalse(engine.isPlaying)
+        engine.resumeOnForeground()
+        XCTAssertFalse(engine.isPlaying, "never on the speaker")
+        outputs = ["car"]
+        try await changeRoute(.newDeviceAvailable)
+        XCTAssertFalse(engine.isPlaying, "nor on another output")
+
+        outputs = ["airpods"]
+        try await changeRoute(.newDeviceAvailable)
+        XCTAssertTrue(engine.isPlaying)
+    }
+
+    @MainActor
+    func testReturningToTheAppRestartsSoundAfterTheHeadphonesCameBackUnseen() async throws {
+        var outputs: Set<String> = ["airpods"]
+        let engine = FocusSoundEngine(isOtherAudioPlaying: { false }, currentOutputs: { outputs })
+        defer { engine.stop() }
+        engine.start(kind: .brownNoise, volume: 0.5, mixWithOthers: true)
+        try XCTSkipUnless(engine.isPlaying, "no audio on this machine")
+        outputs = ["speaker"]
+        try await changeRoute(.oldDeviceUnavailable)
+        outputs = ["airpods"]   // back while the app was suspended: no notification
+        engine.resumeOnForeground()
+        XCTAssertTrue(engine.isPlaying)
+    }
+
+    @MainActor
+    func testStoppedSoundDoesNotComeBackWithTheHeadphones() async throws {
+        var outputs: Set<String> = ["airpods"]
+        let engine = FocusSoundEngine(isOtherAudioPlaying: { false }, currentOutputs: { outputs })
+        engine.start(kind: .brownNoise, volume: 0.5, mixWithOthers: true)
+        try XCTSkipUnless(engine.isPlaying, "no audio on this machine")
+        outputs = ["speaker"]
+        try await changeRoute(.oldDeviceUnavailable)
+        engine.stop()
+        outputs = ["airpods"]
+        try await changeRoute(.newDeviceAvailable)
+        XCTAssertFalse(engine.isPlaying)
+    }
+
+    @MainActor
+    func testReturningToTheAppEndsAnInterruptionThatNeverEnded() async throws {
+        let engine = FocusSoundEngine(isOtherAudioPlaying: { false })
+        defer { engine.stop() }
+        engine.start(kind: .brownNoise, volume: 0.5, mixWithOthers: true)
+        try XCTSkipUnless(engine.isPlaying, "no audio on this machine")
+        try await post(AVAudioSession.interruptionNotification,
+                       [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
+        XCTAssertTrue(engine.isInterrupted)
+        engine.resumeOnForeground()
+        XCTAssertTrue(engine.isPlaying)
+        XCTAssertFalse(engine.isInterrupted)
+    }
+
+    @MainActor
+    func testReturningDoesNotStopOtherAudioWhenSoundDoesNotMix() async throws {
+        var otherAudio = false
+        let engine = FocusSoundEngine(isOtherAudioPlaying: { otherAudio })
+        defer { engine.stop() }
+        engine.start(kind: .brownNoise, volume: 0.5, mixWithOthers: false)
+        try XCTSkipUnless(engine.isPlaying, "no audio on this machine")
+        try await post(AVAudioSession.interruptionNotification,
+                       [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
+        otherAudio = true
+        engine.resumeOnForeground()
+        XCTAssertFalse(engine.isPlaying)
+        XCTAssertTrue(engine.isInterrupted)
+    }
+
     func testMiddleIsTheOldMinimumAndTheTopIsTheOldMaximum() {
         let gain = PostureSettings.focusSoundGain
         XCTAssertEqual(gain(PostureSettings.defaultFocusSoundVolume),

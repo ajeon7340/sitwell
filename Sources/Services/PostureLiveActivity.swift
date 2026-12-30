@@ -303,6 +303,7 @@ final class PostureLiveActivity {
             if !loggedActivitiesDisabled {
                 loggedActivitiesDisabled = true
                 lastError = "Live Activities are disabled in iOS Settings."
+                TrackingLog.note("activity not requested: Live Activities are off in Settings")
                 Self.logger.notice("Skipping Live Activity request: Live Activities are disabled by user/system.")
             }
             return
@@ -329,6 +330,7 @@ final class PostureLiveActivity {
                     self.pusher.offer(state, leaving: true)
                 }
             }
+            TrackingLog.note("activity requested \(shown.posture.rawValue)")
             lastSentState = state
             lastSentAt = currentNow
             nextRefresh = currentNow.addingTimeInterval(config.keepAliveInterval)
@@ -337,6 +339,7 @@ final class PostureLiveActivity {
             nextRequestAttempt = .distantPast
         } catch {
             lastError = error.localizedDescription
+            TrackingLog.note("activity request failed \((error as NSError).domain) \((error as NSError).code)")
             nextRequestAttempt = currentNow.addingTimeInterval(config.retryBackoffSeconds)
             Self.logger.error("Failed to request posture Live Activity: \(error.localizedDescription, privacy: .public)")
         }

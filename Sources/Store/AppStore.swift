@@ -301,6 +301,14 @@ final class AppStore: ObservableObject {
         social.nudgeCooldown = settings.nudgeCooldownMinutes * 60
         postureLiveActivity.endStale()
 
+        // Tells Lock Screen time from Home Screen time in the diagnostic log (passcode phones).
+        for (name, event) in [(UIApplication.protectedDataWillBecomeUnavailableNotification, "device locked"),
+                              (UIApplication.protectedDataDidBecomeAvailableNotification, "device unlocked")] {
+            NotificationCenter.default.publisher(for: name)
+                .sink { _ in TrackingLog.note(event) }
+                .store(in: &premiumCancellables)
+        }
+
         // A person can unlock Premium after their AirPods session has already begun.
         // Start the compact trace at that moment rather than making them pause/reconnect
         // or leaving Analytics to incorrectly suggest that tracking is off.
@@ -531,7 +539,9 @@ final class AppStore: ObservableObject {
         ticksSinceReport += 1
         guard ticksSinceReport >= 10 else { return }
         let today = dailyLog[DayKey.key(for: Date())]
-        TrackingLog.note("progress samples=\(samplesSinceReport) status=\(status) "
+        let sampleAge = lastMotionSampleUptime > 0
+            ? Int(ProcessInfo.processInfo.systemUptime - lastMotionSampleUptime) : -1
+        TrackingLog.note("progress samples=\(samplesSinceReport) lastSample=\(sampleAge)s status=\(status) "
             + "sessionGood=\(Int(sessionGoodSeconds)) today=\(Int(today?.good ?? 0))/\(Int(today?.bad ?? 0)) \(soundState)")
         ticksSinceReport = 0
         samplesSinceReport = 0
@@ -603,7 +613,7 @@ final class AppStore: ObservableObject {
             isTrackingSession = true
         }
         if isTrackingSession && settings.focusSoundEnabled {
-            startWantedSound()
+            focusSound.resumeOnForeground()
             updateIdleTimer()
         }
         postureLiveActivity.tickDisconnectGrace()
@@ -1139,6 +1149,7 @@ final class AppStore: ObservableObject {
     func tickGame(dt: TimeInterval) {
         let nowUptime = ProcessInfo.processInfo.systemUptime
         let resumedFromSuspension = lastHeartbeatUptime > 0 && nowUptime - lastHeartbeatUptime > 3.0
+        if resumedFromSuspension { TrackingLog.note("heartbeat gap \(Int(nowUptime - lastHeartbeatUptime))s") }
         lastHeartbeatUptime = nowUptime
         if resumedFromSuspension && isTrackingSession && lastMotionSampleUptime > 0 {
             // The app just woke up. Give Core Motion the same few seconds to deliver again
