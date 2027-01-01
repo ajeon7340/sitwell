@@ -86,7 +86,7 @@ final class LiveActivityPushTests: XCTestCase {
         XCTAssertEqual(rig.driver.wantedPushToken, [false])
         await rig.leave()
         XCTAssertEqual(rig.onCard, .inBackground)
-        XCTAssertEqual(rig.card.updates.last?.staleDate, rig.now.addingTimeInterval(600))
+        XCTAssertEqual(rig.card.updates.last?.staleDate, rig.now.addingTimeInterval(7_200))
         await rig.run(60, .slouching)
         XCTAssertTrue(rig.card.updates.allSatisfy { $0.state.posture == .inBackground })
         XCTAssertTrue(rig.bodies.isEmpty)

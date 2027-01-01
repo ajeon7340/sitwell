@@ -22,6 +22,21 @@ No, not while Focus Sound is the only thing keeping the app running.
 
 Live colour off screen therefore needs the push relay.
 
+## How long the "Tracking in background" card lasts
+
+The update sent while leaving may be the last one iOS accepts, so it carries a deadline two
+hours ahead and a timer the system counts by itself (`neutralStaleInterval`).
+
+| What happens | What the card shows |
+|---|---|
+| Tracking goes on | "Tracking in background" with the running timer, up to 2 hours after the last accepted update |
+| Longer than 2 hours without opening Sitwell | "Posture not shown", no timer, although tracking may continue |
+| Headphones disconnect, or a call or other app stops the sound | The audio has stopped, so iOS should accept "Waiting for AirPods" or "Tracking paused" |
+| The session ends while the sound still plays (motion stops, route stays) | The sound is stopped first, then the card is updated or ended |
+| Sitwell is quit from the app switcher | Ended before the process exits |
+| iOS kills Sitwell, or it crashes | "Tracking in background" until the 2 hours run out |
+| Sitwell is opened or launched again | Corrected, or ended if no session is open |
+
 ## Confirm it on the phone (works with the App Store build)
 
 1. Connect the iPhone to a Mac by cable and open Console. Select the iPhone.
@@ -52,10 +67,6 @@ Verified by unit tests with posted audio notifications, not with real headphones
 
 Lock Screen and Dynamic Island:
 
-- If renewals are refused, the neutral card expires 10 minutes after leaving: "Posture not
-  shown", and the session timer stops, while tracking continues
-  (`PostureLiveActivity.content`, `SitwellWidgets` `expired`). A longer deadline avoids
-  that but leaves "Tracking in background" up longer if iOS kills the app. Owner's choice.
 - After a call, the card may stay on "Tracking paused" while tracking has resumed, because
   the correction is sent while audio plays again (`PostureLiveActivity.update`).
 - A card cannot be started, or restarted after being swiped away, off screen.

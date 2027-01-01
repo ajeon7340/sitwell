@@ -33,6 +33,8 @@ protocol PostureActivityDriver {
         content: ActivityContent<PostureActivityAttributes.ContentState>,
         wantsPushToken: Bool
     ) throws -> any PostureActivityHandle
+    /// Ends every card and returns only once that is done, for when the app is about to exit.
+    func endAllBeforeExit()
 }
 
 @MainActor
@@ -142,6 +144,19 @@ private struct ActivityKitDriver: PostureActivityDriver {
         let activity = try Activity.request(attributes: attributes, content: content)
         return ActivityKitHandle(activity: activity)
     }
+
+    func endAllBeforeExit() {
+        // The main thread waits here, so the work must not need it. The process is gone
+        // as soon as `willTerminate` returns.
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            for activity in Activity<PostureActivityAttributes>.activities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 2)
+    }
 }
 
 /// Mirrors one tracking session on the Lock Screen and in the Dynamic Island.
@@ -171,8 +186,13 @@ final class PostureLiveActivity {
         // still leaves time for the next update before the card expires.
         var staleInterval: TimeInterval = 60
         var keepAliveInterval: TimeInterval = 20
-        /// Deadline off screen. See `LiveActivityPushSender.Limits.deadline`.
+        /// Deadline off screen with a push route. See `LiveActivityPushSender.Limits.deadline`.
         var backgroundStaleInterval: TimeInterval = 600
+        /// Deadline of the "Tracking in background" card, and the limit of its timer. iOS
+        /// refuses updates once the app only plays audio, so the one sent while leaving has
+        /// to last the session. It is also the longest the card can still claim tracking
+        /// if the app dies unnoticed.
+        var neutralStaleInterval: TimeInterval = 2 * 3_600
         /// How long a posture flip must remain stable before pushing to ActivityKit,
         /// preventing 15° threshold jitter from burning the update budget.
         var postureDebounceSeconds: TimeInterval = 1.5
@@ -237,7 +257,10 @@ final class PostureLiveActivity {
         self.now = now
         self.config = configuration
         terminationObserver = NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)
-            .sink { [weak self] _ in self?.end() }
+            .sink { [weak self] _ in
+                self?.end()
+                self?.driver.endAllBeforeExit()
+            }
     }
 
     private var isActivityAlive: Bool {
@@ -563,21 +586,35 @@ final class PostureLiveActivity {
     private func content(_ state: State, at currentNow: Date) -> ActivityContent<State> {
         // Well past the keep-alive, so a healthy session never goes stale. Apple's
         // update budget is for push notifications, not updates sent by the app.
-        // Off screen the app cannot count on renewing the card every 20 s, so it lasts
-        // until well after the next push heartbeat. The neutral card uses the same.
-        let long = !isForeground && (pusher.isAvailable || state.posture == .inBackground)
+        // Off screen the app cannot count on renewing the card every 20 s. With pushes it
+        // lasts until well after the next heartbeat; the neutral card may never be renewed.
+        let lifetime: TimeInterval
+        if isForeground {
+            lifetime = config.staleInterval
+        } else if state.posture == .inBackground {
+            lifetime = config.neutralStaleInterval
+        } else {
+            lifetime = pusher.isAvailable ? config.backgroundStaleInterval : config.staleInterval
+        }
         var snapshot = state
         snapshot.updatedAt = currentNow
-        snapshot.validUntil = currentNow.addingTimeInterval(
-            long ? config.backgroundStaleInterval : config.staleInterval)
+        snapshot.validUntil = currentNow.addingTimeInterval(lifetime)
         return ActivityContent(state: snapshot, staleDate: snapshot.validUntil)
     }
 
     private func enqueue(_ operation: @escaping () async -> Void) {
         let previous = pendingUpdate
+        // Asked for now: a session that stops off screen has just stopped its audio, and
+        // without this the app could be suspended before the card hears about it.
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "posture-live-activity-queue") {
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
         pendingUpdate = Task {
             await previous?.value
             await operation()
+            if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
         }
     }
 }

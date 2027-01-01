@@ -35,6 +35,7 @@ private final class Driver: PostureActivityDriver {
         handle.displayedState = content.state
         return handle
     }
+    func endAllBeforeExit() {}
 }
 
 /// A push route that works, so the card keeps showing posture off screen.

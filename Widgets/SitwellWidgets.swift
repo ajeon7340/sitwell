@@ -112,8 +112,9 @@ private struct SessionTimer: View {
     let font: Font
 
     var body: some View {
-        // Widen the template only once the session can actually reach an hour digit.
-        Text(Date().timeIntervalSince(start) < 3_000 ? "00:00" : "0:00:00")
+        // Widen the template only if the count can reach an hour digit before the card
+        // is drawn again, which off screen may be never.
+        Text((context.state.validUntil ?? start).timeIntervalSince(start) < 3_600 ? "00:00" : "0:00:00")
             .font(font)
             .lineLimit(1)
             .fixedSize()

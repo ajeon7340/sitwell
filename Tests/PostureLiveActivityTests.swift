@@ -46,6 +46,9 @@ final class FakeActivityDriver: PostureActivityDriver {
         existing
     }
 
+    private(set) var endsBeforeExit = 0
+    func endAllBeforeExit() { endsBeforeExit += 1 }
+
     func request(
         attributes: PostureActivityAttributes,
         content: ActivityContent<PostureActivityAttributes.ContentState>,
@@ -68,6 +71,89 @@ private struct MockActivityError: LocalizedError {
 }
 
 final class PostureLiveActivityTests: XCTestCase {
+
+    // MARK: The neutral card, which iOS may never let the app renew
+
+    private typealias CardState = PostureActivityAttributes.ContentState
+
+    @MainActor
+    private func leaveWithSound() async -> (PostureLiveActivity, FakeActivityDriver, () -> Date, (TimeInterval) -> Void) {
+        final class Clock { var now = Date(timeIntervalSince1970: 10_000) }
+        let clock = Clock()
+        let driver = FakeActivityDriver()
+        let live = PostureLiveActivity(driver: driver, now: { clock.now })
+        live.start(species: .turtle, initialPosture: .upright)
+        live.leaveForeground(.init(posture: .upright, goodMinutes: 0))   // `.inactive`
+        await live.flushPendingOperations()
+        return (live, driver, { clock.now }, { clock.now.addTimeInterval($0) })
+    }
+
+    @MainActor
+    func testTheUpdateSentWhileLeavingLastsTheSession() async throws {
+        let (_, driver, now, advance) = await leaveWithSound()
+        let card = try XCTUnwrap(driver.createdHandles.first?.updates.last)
+        XCTAssertEqual(card.state.posture, .inBackground)
+        XCTAssertEqual(card.staleDate, now().addingTimeInterval(7_200))
+        XCTAssertEqual(card.state.validUntil, card.staleDate, "the system timer counts up to here")
+        advance(3 * 600)
+        XCTAssertGreaterThan(card.staleDate ?? .distantPast, now())
+        XCTAssertEqual(card.state.accent(isStale: false), .neutral)
+        // An app that died without a word stops claiming anything at the limit.
+        XCTAssertEqual(card.state.accent(isStale: true), .outdated)
+    }
+
+    @MainActor
+    func testReturningCorrectsTheCard() async throws {
+        let (live, driver, now, advance) = await leaveWithSound()
+        advance(3 * 3_600)   // past the limit
+        driver.isForegroundActive = true
+        live.enterForeground()
+        live.update(.init(posture: .slouching, goodMinutes: 90))
+        advance(2)           // a posture change has to hold before it is shown
+        live.update(.init(posture: .slouching, goodMinutes: 90))
+        await live.flushPendingOperations()
+        let card = try XCTUnwrap(driver.createdHandles.first?.updates.last)
+        XCTAssertEqual(card.state.posture, .slouching)
+        XCTAssertEqual(card.staleDate, now().addingTimeInterval(60))
+    }
+
+    @MainActor
+    func testASessionThatStopsOffScreenTakesTheCardDown() async {
+        let (live, driver, _, _) = await leaveWithSound()
+        driver.isForegroundActive = false
+        live.end()
+        await live.flushPendingOperations()
+        XCTAssertEqual(driver.createdHandles.first?.endCalls, [.immediate])
+    }
+
+    @MainActor
+    func testAStopInTheBackgroundShowsPausedRegardlessOfTheLongDeadline() async throws {
+        let (live, driver, _, _) = await leaveWithSound()
+        driver.isForegroundActive = false
+        live.update(CardState(posture: .backgroundOff, goodMinutes: 0))
+        await live.flushPendingOperations()
+        let card = try XCTUnwrap(driver.createdHandles.first?.updates.last)
+        XCTAssertEqual(card.state.accent(isStale: false), .paused)
+    }
+
+    @MainActor
+    func testQuittingTheAppEndsTheCardBeforeTheProcessExits() {
+        let driver = FakeActivityDriver()
+        let live = PostureLiveActivity(driver: driver)
+        live.start(species: .turtle)
+        NotificationCenter.default.post(name: UIApplication.willTerminateNotification, object: nil)
+        XCTAssertGreaterThanOrEqual(driver.endsBeforeExit, 1, "done by the time the notification returns")
+        XCTAssertFalse(live.hasLiveActivity)
+    }
+
+    @MainActor
+    func testLaunchEndsCardsLeftByADeadApp() async {
+        let driver = FakeActivityDriver()
+        driver.existing = [FakeActivityHandle(), FakeActivityHandle()]
+        PostureLiveActivity(driver: driver).endStale()
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(driver.existing.map(\.endCalls.count), [1, 1])
+    }
 
     @MainActor
     func testDismissedAndEndedActivityRecoversOnForegroundSync() async {
@@ -342,7 +428,7 @@ final class PostureLiveActivityTests: XCTestCase {
             await live.flushPendingOperations()
             let content = try XCTUnwrap(driver.createdHandles[0].updates.last)
             // With no push route the card off screen is neutral and lasts longer.
-            let deadline: TimeInterval = driver.isForegroundActive ? 60 : 600
+            let deadline: TimeInterval = driver.isForegroundActive ? 60 : 7_200
             XCTAssertEqual(content.state.validUntil, now.addingTimeInterval(deadline))
             XCTAssertEqual(content.state.posture, driver.isForegroundActive ? .upright : .inBackground)
             XCTAssertEqual(content.state.validUntil, content.staleDate)
