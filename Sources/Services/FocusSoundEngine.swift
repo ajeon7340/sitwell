@@ -352,6 +352,12 @@ final class FocusSoundEngine: ObservableObject {
     private var activeMixWithOthers = true
     private var observers: [NSObjectProtocol] = []
 
+    /// Where the sound was last playing, and the output it lost. Only the same headphones
+    /// bring it back, so it never restarts on the iPhone speaker or a car.
+    private var playingOutputs: Set<String> = []
+    private var lostOutputs: Set<String> = []
+    private let currentOutputs: () -> Set<String>
+
     private var ducker = OtherAudioDucker()
     private var duckMonitor: Timer?
     private let isOtherAudioPlaying: () -> Bool
@@ -364,7 +370,11 @@ final class FocusSoundEngine: ObservableObject {
              let session = AVAudioSession.sharedInstance()
              return session.isOtherAudioPlaying || session.secondaryAudioShouldBeSilencedHint
          },
-         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         currentOutputs: @escaping () -> Set<String> = {
+             Set(AVAudioSession.sharedInstance().currentRoute.outputs.map(\.uid))
+         }) {
+        self.currentOutputs = currentOutputs
         self.isOtherAudioPlaying = isOtherAudioPlaying
         self.now = now
         registerObservers()
@@ -384,6 +394,7 @@ final class FocusSoundEngine: ObservableObject {
         activeVolume = clampedVolume
         activeMixWithOthers = mixWithOthers
         wantsPlayback = true
+        lostOutputs = []
         synthesizer.update(kind: kind, volume: clampedVolume)
 
         if isPlaying {
@@ -416,11 +427,33 @@ final class FocusSoundEngine: ObservableObject {
 
     func stop() {
         wantsPlayback = false
+        lostOutputs = []
         isInterrupted = false
         teardownEngine(deactivateSession: true)
     }
 
+    /// iOS does not promise that an interruption ever ends, so coming back to the app
+    /// tries again.
+    func resumeOnForeground() {
+        guard isInterrupted else { return resumeIfNeeded() }
+        // Without mixing, starting would stop whatever is playing now.
+        guard activeMixWithOthers || !isOtherAudioPlaying() else { return }
+        resumeIfNeeded()
+        // Still not ours, a call for example: keep waiting.
+        if !isPlaying { isInterrupted = true }
+    }
+
+    /// The headphones that dropped are back: play again.
+    private func reclaimLostOutput() {
+        guard !lostOutputs.isDisjoint(with: currentOutputs()) else { return }
+        TrackingLog.note("audio output back")
+        lostOutputs = []
+        wantsPlayback = true
+        synthesizer.resetFadeIn()
+    }
+
     func resumeIfNeeded() {
+        reclaimLostOutput()
         refreshDucking()
         guard wantsPlayback, !isPlaying else { return }
         isInterrupted = false
@@ -508,6 +541,7 @@ final class FocusSoundEngine: ObservableObject {
             }
             isPlaying = true
             isInterrupted = false
+            playingOutputs = currentOutputs()
             lastError = nil
             refreshDucking()
             startDuckMonitor()
@@ -615,6 +649,7 @@ final class FocusSoundEngine: ObservableObject {
 
         switch type {
         case .began:
+            TrackingLog.note("audio interruption began")
             if wantsPlayback {
                 engine.pause()
                 isPlaying = false
@@ -628,6 +663,7 @@ final class FocusSoundEngine: ObservableObject {
             }
             let rawOptions = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
+            TrackingLog.note("audio interruption ended resume=\(options.contains(.shouldResume))")
             if options.contains(.shouldResume) {
                 synthesizer.resetFadeIn()
                 startEngineIfNeeded()
@@ -642,20 +678,24 @@ final class FocusSoundEngine: ObservableObject {
 
     private func handleRouteChange(_ notification: Notification) {
         defer { refreshDucking() }
-        guard wantsPlayback,
-              let rawReason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?.uintValue,
+        guard let rawReason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?.uintValue,
               let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason) else { return }
+        if reason == .newDeviceAvailable { reclaimLostOutput() }
+        guard wantsPlayback else { return }
 
         switch reason {
         case .oldDeviceUnavailable:
             // Headphones disconnected: stop ambient audio immediately so sound doesn't
             // unexpectedly play from the iPhone speaker.
+            TrackingLog.note("audio output lost")
             teardownEngine(deactivateSession: true)
             wantsPlayback = false
+            lostOutputs = playingOutputs
             onOutputRouteDropped?()
         case .newDeviceAvailable, .categoryChange:
             if !isInterrupted {
                 startEngineIfNeeded()
+                if isPlaying { playingOutputs = currentOutputs() }
             }
         default:
             break
