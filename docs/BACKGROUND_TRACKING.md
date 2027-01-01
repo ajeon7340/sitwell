@@ -35,6 +35,7 @@ hours ahead and a timer the system counts by itself (`neutralStaleInterval`).
 | The session ends while the sound still plays (motion stops, route stays) | The sound is stopped first, then the card is updated or ended |
 | Sitwell is quit from the app switcher | Ended before the process exits |
 | iOS kills Sitwell, or it crashes | "Tracking in background" until the 2 hours run out |
+| After a disconnect, AirPods stay out | "Waiting for AirPods" until Sitwell is opened |
 | Sitwell is opened or launched again | Corrected, or ended if no session is open |
 
 ## Confirm it on the phone (works with the App Store build)
@@ -46,10 +47,18 @@ hours ahead and a timer the system counts by itself (`neutralStaleInterval`).
 4. Go to the Home Screen for one minute, then lock the phone for one minute.
 5. Save the lines. "only playing background media so is forbidden" confirms the rule.
 
-For Sitwell's own log, install a TestFlight build of this branch (the log is off in App
-Store builds), repeat steps 3 and 4, then also leave it locked for 12 minutes, take one
-call, and take one AirPod out and put it back. Open Sitwell, tap the Focus Sound card and
-choose Copy diagnostic log.
+For Sitwell's own log, install TestFlight 1.0.9 (52) and start a session with AirPods and
+Focus Sound on:
+
+1. Go to the Home Screen and stay there for one minute, leaning forward now and then.
+2. Lock the phone for 12 minutes. The card should still read "Tracking in background" with
+   the timer running.
+3. Take a short call.
+4. Take both AirPods out for a few seconds and put them back, then open Sitwell. The Focus
+   Sound should be playing again.
+5. Quit Sitwell from the app switcher. The card should go away.
+6. Open Sitwell, tap the Focus Sound card and choose Copy diagnostic log, then paste it into
+   a note. Do this straight away: the log keeps only the latest 1,000 lines.
 
 ## Fixed on this branch
 
